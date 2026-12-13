@@ -1,0 +1,58 @@
+// Emberlake Angler — synthesized sound (WebAudio, no files, no network):
+// cast whoosh, splash, nibble plips, bite alarm, reel clicks, catch chime,
+// coin arpeggio and a soft lake ambience. M toggles mute.
+export class SoundBank {
+  constructor() { this.ctx = null; this.muted = false; this.ambientOn = false; }
+  ensure() {
+    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return true; }
+    try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch { return false; }
+    return true;
+  }
+  tone(freq, dur, type = 'sine', gain = 0.12, slideTo = null, delay = 0) {
+    if (this.muted || !this.ensure()) return;
+    const t0 = this.ctx.currentTime + delay;
+    const osc = this.ctx.createOscillator(), g = this.ctx.createGain();
+    osc.type = type; osc.frequency.setValueAtTime(freq, t0);
+    if (slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(30, slideTo), t0 + dur);
+    g.gain.setValueAtTime(gain, t0);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    osc.connect(g).connect(this.ctx.destination);
+    osc.start(t0); osc.stop(t0 + dur + 0.02);
+  }
+  noise(dur, gain = 0.1, freq = 900, delay = 0) {
+    if (this.muted || !this.ensure()) return;
+    const t0 = this.ctx.currentTime + delay;
+    const len = Math.floor(this.ctx.sampleRate * dur);
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const src = this.ctx.createBufferSource(); src.buffer = buf;
+    const filter = this.ctx.createBiquadFilter(); filter.type = 'bandpass'; filter.frequency.value = freq;
+    const g = this.ctx.createGain(); g.gain.value = gain;
+    src.connect(filter).connect(g).connect(this.ctx.destination);
+    src.start(t0);
+  }
+  cast() { this.noise(0.32, 0.06, 1600); }
+  splash(big = false) { this.noise(big ? 0.4 : 0.24, big ? 0.16 : 0.1, 700); this.tone(320, 0.18, 'sine', 0.05, 140); }
+  nibble() { this.tone(880, 0.07, 'sine', 0.05, 620); }
+  bite() { this.tone(1180, 0.12, 'triangle', 0.14, 1560); this.tone(1560, 0.16, 'triangle', 0.12, null, 0.09); }
+  hook() { this.noise(0.16, 0.12, 1100); this.tone(520, 0.14, 'triangle', 0.1, 780); }
+  reelTick() { this.tone(1900 + Math.random() * 500, 0.03, 'square', 0.018); }
+  snap() { this.noise(0.12, 0.2, 2600); this.tone(220, 0.3, 'sawtooth', 0.07, 70); }
+  caught(stars = 1) {
+    [523, 659, 784, 1047].forEach((f, i) => this.tone(f, 0.22, 'triangle', 0.11, null, i * 0.09));
+    if (stars >= 4) [1319, 1568].forEach((f, i) => this.tone(f, 0.3, 'sine', 0.1, null, 0.38 + i * 0.12));
+  }
+  coin() { this.tone(1320, 0.09, 'square', 0.05); this.tone(1760, 0.16, 'square', 0.05, null, 0.07); }
+  click() { this.tone(660, 0.05, 'triangle', 0.06); }
+  quest() { [784, 988, 1175].forEach((f, i) => this.tone(f, 0.2, 'triangle', 0.1, null, i * 0.1)); }
+  startAmbience() {
+    if (this.ambientOn || !this.ensure()) return;
+    this.ambientOn = true;
+    const chirp = () => {
+      if (!this.muted) this.tone(2100 + Math.random() * 900, 0.14, 'sine', 0.016, 2600 + Math.random() * 700);
+      setTimeout(chirp, 2600 + Math.random() * 5200);
+    };
+    chirp();
+  }
+}
