@@ -1,7 +1,7 @@
-// Emberlake Angler hand-in program (Node 22, standard library only).
-// Copies game/ and screenshots/ beside this file into /output (or
-// MAKEFUN_OUTPUT_DIR outside the grader) and writes /output/dossier.json
-// with the vendored make.fun library, byte for byte as the scorer rebuilds it.
+// Emberlake Angler — hand-in program (Node 22, standard library only).
+// Copies game/ and screenshots/ beside this file into the output folder
+// (/output in the grader, MAKEFUN_OUTPUT_DIR elsewhere) and writes the
+// dossier with the vendored make.fun library, byte for byte as rebuilt.
 import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
