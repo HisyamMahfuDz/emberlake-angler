@@ -4,7 +4,7 @@
 // shop/log panels, catch card and day summary. One persistent canvas;
 // layers are never rebuilt per action, fades run only on screen change.
 import { BAITS, LINES, PHASE, RODS, SPECIES, SPOTS, VERSION, VIEW, clamp, easeOutBack, easeOutCubic, lerp } from './config.js?v=2';
-import { collectionLine, journalLine, placeNote, speciesNote } from './journal.js?v=2';
+import { collectionLine, dayJournal, journalLine, luckWord, placeNote, speciesNote, weatherNote } from './journal.js?v=2';
 
 // v1.1: place palettes cross-fade while walking; underwater fish are
 // silhouettes until the reveal; a path map replaces the old spot tabs.
@@ -551,6 +551,7 @@ function drawHud(ctx, w, ui) {
   ctx.fillStyle = luckGrad;
   if (w.luck > 0.01) { rr(ctx, 874, 97, Math.max(8, 118 * w.luck), 10, 5); ctx.fill(); }
   if (w.luck >= 0.99) text(ctx, 'MAX!', 992, 85, 13, '#ffe98a', 'right', 900);
+  else text(ctx, luckWord(w.luck), 992, 85, 11, '#8fb4c9', 'right', 600);
   // gear strip bottom-left, over the quiet deep corner
   panel(ctx, 14, 598, 218, 108, 11);
   text(ctx, 'GEAR', 28, 618, 13, GOLD, 'left', 900);
@@ -777,6 +778,7 @@ function drawDayEnd(ctx, w, ui) {
   w.creel.slice(0, 8).forEach((c, i) => {
     drawFish(ctx, c.species, 452 + (i % 4) * 126, 492 + Math.floor(i / 4) * 44, 0.62, i % 2 ? -1 : 1, w.time * 5 + i * 2);
   });
+  text(ctx, `📓 ${dayJournal(s, s.questDone)[0]}`, 640, 532, 14.5, '#bcd6e4', 'center', 600);
   button(ctx, ui, 'next-day', 520, 556, 240, 52, `▶  Day ${s.day + 1}`, { primary: true, size: 20 });
 }
 

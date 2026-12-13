@@ -61,6 +61,45 @@ export function journalLine(entry) {
   return `Day ${entry.day}, ${entry.spot}: ${entry.name}, ${entry.kg.toFixed(2)} kg — ${starWord}.`;
 }
 
+export const WEATHER_NOTES = {
+  golden: 'Golden hour: the water holds the light a little longer.',
+  breeze: 'Lake breeze: rings travel, bobbers wander, fish follow.',
+  rain: 'Soft rain: the surface breaks, and shy fish grow brave.',
+  calm: 'Glass calm: every shadow is honest today.',
+};
+
+export function weatherNote(weatherId) {
+  return WEATHER_NOTES[weatherId] || 'The lake decides the mood; the angler adapts.';
+}
+
+// End-of-day journal paragraph, assembled from what actually happened.
+export function dayJournal(summary, questDone) {
+  const lines = [];
+  if (summary.landed === 0) {
+    lines.push('Nothing landed. The shadows won today, but the path is still there tomorrow.');
+  } else if (summary.landed >= 8) {
+    lines.push(`A heavy creel: ${summary.landed} fish counted, one by one, into the basket.`);
+  } else {
+    lines.push(`${summary.landed} fish landed and counted. A honest day's work.`);
+  }
+  if (summary.places >= 3) lines.push('All three places visited — shallows, deep and pier each gave something.');
+  else if (summary.places === 2) lines.push('Two places fished. The third keeps its secret until tomorrow.');
+  else lines.push('One place, fished well. The path still has two more bends.');
+  if (summary.bestKg >= 4) lines.push(`The big one weighed ${summary.bestKg.toFixed(2)} kg. The rod remembers.`);
+  if (questDone) lines.push('Quest complete. The lake pays its debts.');
+  lines.push(`Day's worth: ${summary.value} coins. Collection stands at ${summary.collection} species.`);
+  return lines;
+}
+
+// Luck meter wording, so the pity system reads as story, not numbers.
+export function luckWord(luck) {
+  if (luck >= 0.99) return 'the water feels generous';
+  if (luck >= 0.66) return 'something rare is near';
+  if (luck >= 0.33) return 'luck is gathering';
+  if (luck > 0) return 'a little luck saved';
+  return 'fresh water, fresh luck';
+}
+
 // Collection summary sentence for the log header.
 export function collectionLine(known, total) {
   if (known === 0) return 'No species landed yet — every shadow is a question.';
