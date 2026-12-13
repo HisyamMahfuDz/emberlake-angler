@@ -1,9 +1,17 @@
-// Emberlake Angler v1.1 — data tables.
+// Emberlake Angler v1.2 — data tables.
 // Design after the first player's critique + Claude's review: three PLACES
 // you walk to (not difficulty tabs). Every place holds its own species with
 // the SAME rarity split (40% common / 40% mid / 20% rare before luck, bait
 // and weather nudges) — luck decides what bites, skill decides what lands.
 // Places differ in mood, palette, species and fight style, never in fairness.
+//
+// v1.2 (second player critique: "the places still look the same at a
+// glance"): a place is recognised by its big shapes first, colour second,
+// so each spot now carries a SCENE — its own horizon height, where the
+// angler stands, which way the cast goes, where the water is fishable and
+// what a hidden fish looks like against that water. One lake, three hours:
+// golden afternoon (shallows), blue dusk with fire (deep), moonlit night
+// (pier). The dock belongs to the pier alone.
 
 export const VIEW = { width: 1280, height: 720, waterY: 292 };
 export const PHASE = {
@@ -11,7 +19,7 @@ export const PHASE = {
   BITE: 'bite', FIGHT: 'fight', CAUGHT: 'caught', LOST: 'lost',
   PANEL: 'panel', DAYEND: 'dayend', TRAVEL: 'travel',
 };
-export const VERSION = 'v1.1';
+export const VERSION = 'v1.2';
 
 // tier: 'common' | 'mid' | 'rare' — the fairness split is per place.
 // pattern drives the species drawing; depth is its preferred band.
@@ -42,16 +50,27 @@ export const speciesById = (id) => SPECIES.find((s) => s.id === id);
 export const speciesAt = (placeId, tier) =>
   SPECIES.filter((s) => s.place === placeId && (!tier || s.tier === tier));
 
-// Places are chosen by mood, not difficulty. palette recolours the whole
-// scene; fightStyle shapes how its fish run; mapX/mapY place it on the path.
+// Places are chosen by mood, not difficulty. fightStyle shapes how its
+// fish run; mapX/mapY place it on the path. scene is the v1.2 composition
+// frame: horizon (waterline), the angler's standing spot and cast
+// direction, the fishable water bounds, where a landed fish comes to, and
+// the hidden-fish silhouette that stays readable against that water.
+// Hand and rod tip are offsets from the angler's feet, mirrored by dir.
 export const SPOTS = [
   {
     id: 'shallows', name: 'Reed Shallows', key: '1', mood: 'warm · calm',
     blurb: 'Sun-warmed reeds and frog song. Quick, darting fish.',
     biteSpeed: 1.2, fightStyle: 'dart', mapX: 300, mapY: 430,
     palette: {
-      sky: ['#3a4a72', '#9a6a7e', '#f08a4e', '#ffc06a'], water: ['#f2a05a', '#5d8f7d', '#2c6650', '#16382c'],
-      shore: '#2c4a3a', pine: '#22402e', pine2: '#2f5a3e', sun: '#ffd98c', sunY: 52, reeds: true,
+      sky: ['#7a86b8', '#d99a7e', '#f7b25e', '#ffd98c'], water: ['#f7c46a', '#7fae7d', '#3d7d5c', '#1d4a38'],
+      shore: '#4a6e42', pine: '#3a5f3e', pine2: '#4d7a4a', sun: '#ffe9a8',
+    },
+    scene: {
+      shape: 'wide', horizon: 432, anglerX: 206, groundY: 438, dir: 1,
+      hand: [10, -42], tip: [92, -118], restX: 330,
+      swim: [348, 1246], fish: [356, 1240], landX: 306,
+      sun: { x: 900, y: 356, r: 62 }, silhouette: { fill: '#173d2c', eye: 'rgba(255,240,200,0.65)', alpha: 0.8 },
+      audio: 'shallows',
     },
   },
   {
@@ -59,8 +78,15 @@ export const SPOTS = [
     blurb: 'The old channel under the pines. Long, heavy pulls.',
     biteSpeed: 0.92, fightStyle: 'heavy', mapX: 640, mapY: 300,
     palette: {
-      sky: ['#232f52', '#5c4a72', '#c96a4e', '#f29a5a'], water: ['#d97f52', '#3d6a86', '#1d4763', '#0d2739'],
-      shore: '#1d2f42', pine: '#16283a', pine2: '#21405a', sun: '#ffb877', sunY: 74, cliff: true, embers: true,
+      sky: ['#141d38', '#2c3a5e', '#6e4a5e', '#c97a52'], water: ['#8a5a4e', '#23455e', '#122c42', '#071626'],
+      shore: '#16283a', pine: '#0e1e2e', pine2: '#1a3448', sun: '#ffb877',
+    },
+    scene: {
+      shape: 'tall', horizon: 245, anglerX: 1072, groundY: 252, dir: -1,
+      hand: [10, -42], tip: [92, -118], restX: 946,
+      swim: [52, 922], fish: [64, 930], landX: 962,
+      sun: { x: 300, y: 196, r: 30 }, silhouette: { fill: '#cfe4ee', eye: 'rgba(20,40,60,0.8)', alpha: 0.42 },
+      audio: 'deep',
     },
   },
   {
@@ -68,11 +94,19 @@ export const SPOTS = [
     blurb: 'Lanterns, fireflies and a rising moon. Agile, turning fish.',
     biteSpeed: 1.02, fightStyle: 'turn', mapX: 980, mapY: 430,
     palette: {
-      sky: ['#1c2148', '#4a3a6e', '#8a5a86', '#e8a06a'], water: ['#c97a6a', '#46648c', '#263f66', '#101f38'],
-      shore: '#232044', pine: '#1a1836', pine2: '#2c2852', sun: '#f4ead0', sunY: 118, moon: true, fireflies: true,
+      sky: ['#10163a', '#33265e', '#6e447e', '#c97a86'], water: ['#a86a7e', '#3a4f7e', '#1e3260', '#0c1a38'],
+      shore: '#232044', pine: '#1a1836', pine2: '#2c2852', sun: '#f4ead0',
+    },
+    scene: {
+      shape: 'diagonal', horizon: 360, anglerX: 612, groundY: 362, dir: 1,
+      hand: [10, -42], tip: [92, -118], restX: 736,
+      swim: [752, 1246], fish: [758, 1240], landX: 726,
+      sun: { x: 952, y: 158, r: 34 }, silhouette: { fill: '#d8dcf2', eye: 'rgba(30,30,70,0.8)', alpha: 0.5 },
+      audio: 'pier',
     },
   },
 ];
+export const sceneOf = (spot) => spot.scene;
 
 export const RODS = [
   { name: 'Willow Switch', price: 0, power: 1.0, control: 1.0 },

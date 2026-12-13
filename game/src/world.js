@@ -1,8 +1,16 @@
-// Emberlake Angler v1.1 — simulation.
+// Emberlake Angler v1.2 — simulation.
 // Places you walk to, fair rarity everywhere, hidden fish until the reveal,
 // a luck (pity) meter, a species collection, exploring quests, onboarding
 // hints and save/restore. Rendering reads this state; input writes intent.
-import { BAITS, DAY_CASTS, LINES, PHASE, QUESTS, RODS, SPOTS, VIEW, WEATHERS, clamp, speciesAt, speciesById } from './config.js?v=2';
+//
+// v1.2: every place has its own composition frame (scene in config.js) —
+// horizon, standing spot, cast direction, fishable bounds — and ALL the
+// geometry below reads from it, so the cast, the bobber, the shadow and
+// the landing point always belong to the place you are standing in.
+// Travel is a lantern-iris journey: walk out with parallax, the iris
+// closes on the lantern, the scene swaps in the dark, the iris opens on
+// the new place and its name card. No palette cross-fade any more.
+import { BAITS, DAY_CASTS, LINES, PHASE, QUESTS, RODS, SPOTS, VIEW, WEATHERS, clamp, speciesAt, speciesById } from './config.js?v=3';
 
 export { PHASE };
 
@@ -22,7 +30,8 @@ export class World {
     this.day = 1;
     this.castsLeft = DAY_CASTS;
     this.spotIndex = 0;
-    this.travel = null; // {from, to, t, dur} while walking the path
+    this.travel = null; // {from, to, t, dur, swapped} lantern-iris journey
+    this.placeCard = null; // {name, sub, t} name card after arriving
     this.rodTier = 0; this.lineTier = 0; this.baitId = 'worm';
     this.ownedBaits = new Set(['worm']);
     this.creel = [];
@@ -56,16 +65,32 @@ export class World {
   }
 
   get spot() { return SPOTS[this.spotIndex]; }
+  get scene() { return this.spot.scene; }
+  get waterY() { return this.scene.horizon; }
   get rod() { return RODS[this.rodTier]; }
   get lineGear() { return LINES[this.lineTier]; }
   get bait() { return BAITS.find((b) => b.id === this.baitId); }
-  rodTip() { return { x: 302 + this.rodBend * 22, y: 164 - this.charge * 16 + this.rodBend * 38 }; }
-  anglerHand() { return { x: 222, y: 238 }; }
-  // Palette blend while travelling, so the walk visibly changes the place.
-  paletteMix() {
-    if (!this.travel) return { a: this.spot.palette, b: this.spot.palette, t: 0 };
-    const t = clamp(this.travel.t / this.travel.dur, 0, 1);
-    return { a: SPOTS[this.travel.from].palette, b: SPOTS[this.travel.to].palette, t };
+  // The place currently on screen: during the iris journey the old place
+  // stays until the dark midpoint swaps it (world.travel.swapped).
+  get displaySpot() {
+    if (this.travel && !this.travel.swapped) return SPOTS[this.travel.from];
+    return this.spot;
+  }
+  rodTip() {
+    const s = this.scene;
+    return {
+      x: s.anglerX + s.dir * (s.tip[0] - this.rodBend * 22),
+      y: s.groundY + s.tip[1] - this.charge * 16 + this.rodBend * 38,
+    };
+  }
+  anglerHand() {
+    const s = this.scene;
+    return { x: s.anglerX + s.dir * s.hand[0], y: s.groundY + s.hand[1] };
+  }
+  // Depth band -> y inside THIS place's water (horizon to lakebed).
+  depthY(depth, jitter = 0) {
+    const top = this.waterY + 34, bottom = VIEW.height - 52;
+    return top + clamp(depth, 0, 1) * Math.max(60, bottom - top) + jitter;
   }
 
   say(text, seconds = 2.6) { this.message = text; this.messageT = seconds; }
@@ -126,7 +151,7 @@ export class World {
 
   spawnAmbient() {
     this.swimmers = [];
-    for (let i = 0; i < 23; i++) this.swimmers.push(this.newSwimmer(true));
+    for (let i = 0; i < 16; i++) this.swimmers.push(this.newSwimmer(true));
     this.birds = [];
     for (let i = 0; i < 7; i++) this.birds.push({ x: this.rng() * VIEW.width, y: 40 + this.rng() * 110, v: 14 + this.rng() * 22, ph: this.rng() * 9 });
   }
@@ -134,7 +159,8 @@ export class World {
   // Fair tables: rarity first (40/40/20 everywhere), then a species of this
   // place. Luck meter, bait and weather only nudge the rare slice.
   rareChance() {
-    return clamp(0.2 + this.luck * 0.28 + this.bait.rare * 0.45 + this.weather.rare * 0.35, 0.2, 0.58);
+    // Pity cap 45% (Claude): rare must still feel rare when the meter is full.
+    return clamp(0.2 + this.luck * 0.28 + this.bait.rare * 0.45 + this.weather.rare * 0.35, 0.2, 0.45);
   }
   pickSpecies() {
     const rare = this.rareChance();
@@ -146,10 +172,12 @@ export class World {
   newSwimmer(anywhere = false) {
     const sp = this.pickSpecies();
     const dir = this.rng() < 0.5 ? -1 : 1;
+    const [lo, hi] = this.scene.swim;
     return {
-      species: sp, x: anywhere ? 330 + this.rng() * 900 : (dir > 0 ? 320 : 1260),
-      y: VIEW.waterY + 46 + sp.depth * 330 + (this.rng() - 0.5) * 40,
-      dir, speed: 22 + this.rng() * 34, ph: this.rng() * 9, scale: 0.62 + this.rng() * 0.85,
+      species: sp,
+      x: anywhere ? lo + this.rng() * (hi - lo) : (dir > 0 ? lo : hi),
+      y: this.depthY(sp.depth, (this.rng() - 0.5) * 36),
+      dir, speed: 22 + this.rng() * 34, ph: this.rng() * 9, scale: 0.4 + this.rng() * 0.42,
       interest: 0, state: 'cruise',
     };
   }
@@ -165,22 +193,35 @@ export class World {
   }
   startGame() { this.startDay(); }
 
-  // Walk to a place: 1.6s journey, palette cross-fades, name announced.
+  // Lantern-iris journey, ~2s: walk out right with parallax (0–0.7s),
+  // iris closes on the lantern (0.7–1.1s), scene swaps in the dark at
+  // 1.1s, iris opens and you walk in from the left (1.1–2.0s). Input is
+  // locked while travelling (input.js); a tap skips to arrival. Double
+  // "Walk there" taps are ignored because this.travel is already set.
   setSpot(i) {
     i = clamp(i, 0, SPOTS.length - 1);
     if (i === this.spotIndex || this.travel) { this.panel = null; return; }
     if (this.phase !== PHASE.AIM && this.phase !== PHASE.TITLE) return;
     this.panel = null;
-    this.travel = { from: this.spotIndex, to: i, t: 0, dur: 1.6 };
+    this.placeCard = null;
+    this.travel = { from: this.spotIndex, to: i, t: 0, dur: 2.0, swapped: false };
     this.phase = PHASE.TRAVEL;
-    this.say(`Walking to ${SPOTS[i].name}…`, 1.7);
+  }
+  swapScene() {
+    // Called once, at the iris's darkest point.
+    this.spotIndex = this.travel.to;
+    this.travel.swapped = true;
+    this.spawnAmbient();
   }
   arriveSpot() {
-    this.spotIndex = this.travel.to;
+    if (!this.travel.swapped) this.swapScene();
     this.travel = null;
-    this.spawnAmbient();
     this.phase = PHASE.AIM;
+    this.placeCard = { name: this.spot.name, sub: this.spot.blurb, t: 0 };
     this.say(`${this.spot.name} — ${this.spot.blurb}`, 3.2);
+  }
+  skipTravel() {
+    if (this.phase === PHASE.TRAVEL && this.travel) this.arriveSpot();
   }
 
   beginCharge() {
@@ -193,7 +234,7 @@ export class World {
     const tip = this.rodTip();
     this.bobber = {
       x: tip.x, y: tip.y,
-      vx: Math.cos(this.aimAngle) * 620 * power,
+      vx: this.scene.dir * Math.cos(this.aimAngle) * 620 * power,
       vy: Math.sin(this.aimAngle) * 620 * power,
       inWater: false, dip: 0,
     };
@@ -228,10 +269,12 @@ export class World {
     this.nibbleAt = this.time + (firstTimer ? 0.45 : 0.9 / speed);
     let sp = this.pickSpecies();
     if (firstTimer) { const pool = speciesAt(this.spot.id, 'common'); sp = pool[Math.floor(this.rng() * pool.length)]; }
+    const [flo, fhi] = this.scene.fish;
     this.interested = {
-      species: sp, x: this.bobber.x + (this.rng() < 0.5 ? -260 : 260),
-      y: VIEW.waterY + 60 + sp.depth * 320, dir: 1, speed: 90, ph: this.rng() * 9,
-      scale: 0.9 + this.rng() * 0.5, interest: 1, state: 'approach',
+      species: sp,
+      x: clamp(this.bobber.x + (this.rng() < 0.5 ? -260 : 260), flo, fhi),
+      y: this.depthY(sp.depth), dir: 1, speed: 90, ph: this.rng() * 9,
+      scale: 0.72 + this.rng() * 0.36, interest: 1, state: 'approach',
     };
     this.swimmers.push(this.interested);
   }
@@ -265,15 +308,16 @@ export class World {
         species: sp, kg, x: this.interested.x, y: this.interested.y,
         dir: this.interested.dir,
         stamina: (0.55 + sp.fight * 0.75 + kg * 0.06) * (quality.startsWith('PERFECT') ? 0.88 : 1),
-        runT: 0, runDir: 1, ph: this.rng() * 9, scale: 0.8 + Math.min(0.85, kg * 0.13),
+        runT: 0, runDir: 1, ph: this.rng() * 9, scale: 0.68 + Math.min(0.72, kg * 0.11),
         value: Math.round(sp.value * (0.7 + kg / sp.kg[1]) * (1 + (sp.stars - 1) * 0.12)),
       };
-      this.line = { tension: 0.34, slack: 0, length: Math.hypot(this.fish.x - 238, this.fish.y - 200) };
+      const hand = this.anglerHand();
+      this.line = { tension: 0.34, slack: 0, length: Math.hypot(this.fish.x - hand.x, this.fish.y - hand.y) };
       this.swimmers = this.swimmers.filter((s) => s !== this.interested);
       this.phase = PHASE.FIGHT;
       this.shake = Math.max(this.shake, 0.35);
       this.say(quality, 1.6);
-      this.splash(this.fish.x, VIEW.waterY + 4, true);
+      this.splash(this.fish.x, this.waterY + 4, true);
       return 'hooked';
     }
     if (this.phase === PHASE.WAIT) { this.say('Too soon — wait for the dip and the !', 1.8); return 'early'; }
@@ -301,8 +345,8 @@ export class World {
     this.caughtCard = { ...entry, t: 0, count: this.creel.length };
     this.phase = PHASE.CAUGHT;
     this.shake = Math.max(this.shake, f.species.tier === 'rare' ? 0.5 : 0.25);
-    this.splash(300, VIEW.waterY + 3, true);
-    this.burst(300, 250, 'spark', f.species.tier === 'rare' ? 46 : 30);
+    this.splash(this.scene.landX, this.waterY + 3, true);
+    this.burst(this.scene.landX, this.waterY - 42, 'spark', f.species.tier === 'rare' ? 46 : 30);
     this.checkQuest();
   }
   loseFish(reason) {
@@ -362,14 +406,21 @@ export class World {
     if (this.messageT > 0) this.messageT -= dt;
     if (this.screenFade > 0) this.screenFade = Math.max(0, this.screenFade - dt * 2.4);
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 1.8);
+    if (this.placeCard) {
+      this.placeCard.t += dt;
+      if (this.placeCard.t > 3.2) this.placeCard = null;
+    }
     if (this.phase === PHASE.TRAVEL && this.travel) {
       this.travel.t += dt;
+      // The scene swaps once, in the iris's dark at 1.1s.
+      if (!this.travel.swapped && this.travel.t >= 1.1) this.swapScene();
       if (this.travel.t >= this.travel.dur) this.arriveSpot();
     }
+    const [swimLo, swimHi] = this.scene.swim;
     for (const s of this.swimmers) {
       s.ph += dt * 6;
       if (s.state === 'approach' && this.bobber.inWater) {
-        const tx = this.bobber.x, ty = VIEW.waterY + 34 + s.species.depth * 120;
+        const tx = this.bobber.x, ty = this.waterY + 34 + s.species.depth * 110;
         const dx = tx - s.x, dy = ty - s.y, d = Math.hypot(dx, dy) || 1;
         const sp = Math.min(150, 40 + d * 0.55);
         s.x += (dx / d) * sp * dt; s.y += (dy / d) * sp * dt;
@@ -378,8 +429,9 @@ export class World {
       } else {
         s.x += s.dir * s.speed * dt;
         s.y += Math.sin(this.time * 1.4 + s.ph) * 9 * dt;
-        if (s.x > 1290) s.dir = -1;
-        if (s.x < 318) s.dir = 1;
+        s.y = clamp(s.y, this.waterY + 26, VIEW.height - 40);
+        if (s.x > swimHi) s.dir = -1;
+        if (s.x < swimLo) s.dir = 1;
       }
     }
     for (const b of this.birds) { b.x += b.v * dt; b.ph += dt * 7; if (b.x > 1330) { b.x = -40; b.y = 36 + this.rng() * 110; } }
@@ -398,29 +450,34 @@ export class World {
     if (this.phase === PHASE.FLY) {
       const b = this.bobber;
       b.vy += 760 * dt; b.x += b.vx * dt; b.y += b.vy * dt;
-      if (b.y >= VIEW.waterY + 2 && b.vy > 0) {
-        b.y = VIEW.waterY + 2; b.inWater = true;
-        const dist = Math.round((b.x - 238) / 9);
-        this.splash(b.x, VIEW.waterY + 3, Math.abs(b.vx) > 430);
+      const [flo, fhi] = this.scene.fish;
+      // Bounce only when flying OUT of the fishable water — the cast
+      // starts over the bank/cliff, outside the bounds, on its way in.
+      if (b.x < flo - 30 && b.vx < 0) { b.x = flo - 30; b.vx *= -0.25; }
+      if (b.x > fhi + 24 && b.vx > 0) { b.x = fhi + 24; b.vx *= -0.25; }
+      if (b.y >= this.waterY + 2 && b.vy > 0) {
+        b.y = this.waterY + 2; b.inWater = true;
+        b.x = clamp(b.x, flo, fhi);
+        const dist = Math.round(Math.abs(b.x - this.scene.anglerX) / 9);
+        this.splash(b.x, this.waterY + 3, Math.abs(b.vx) > 430);
         this.phase = PHASE.WAIT;
         this.say(dist > 62 ? `Long cast — ${dist} m out` : `Cast ${dist} m out. Watch the bobber…`, 2.2);
         this.scheduleBite();
       }
-      if (b.x > 1264) { b.x = 1264; b.vx *= -0.25; }
     }
 
     if (this.phase === PHASE.WAIT) {
       const b = this.bobber;
       b.dip = Math.max(0, b.dip - dt * 3);
       if (this.time >= this.nibbleAt && this.time < this.biteAt) {
-        if (Math.sin(this.time * 7) > 0.86) { b.dip = 0.55; if (this.rng() < 0.3) this.rings.push({ x: b.x, y: VIEW.waterY + 3, r: 3, max: 30, a: 0.5 }); }
+        if (Math.sin(this.time * 7) > 0.86) { b.dip = 0.55; if (this.rng() < 0.3) this.rings.push({ x: b.x, y: this.waterY + 3, r: 3, max: 30, a: 0.5 }); }
       }
       if (this.time >= this.biteAt) {
         this.phase = PHASE.BITE;
         this.biteWindow = 0.85;
         this.stats.bites++;
         b.dip = 1;
-        this.splash(b.x, VIEW.waterY + 3);
+        this.splash(b.x, this.waterY + 3);
       }
     }
     if (this.phase === PHASE.BITE) {
@@ -462,12 +519,15 @@ export class World {
       0, 1.25,
     );
     this.rodBend += (clamp(this.line.tension, 0, 1) - this.rodBend) * Math.min(1, dt * 9);
-    const dist = Math.hypot(f.x - 238, f.y - 205);
+    // Reel toward this place's landing point, beside the angler.
+    const hand = this.anglerHand();
+    const landY = this.waterY + 26;
+    const dist = Math.hypot(f.x - this.scene.landX, f.y - landY);
     if (this.reeling && this.line.tension < 0.92) {
       f.stamina -= dt * (0.16 + this.rod.control * 0.1) * (f.surging ? 0.35 : 1);
       const pull = 84 * this.rod.control * dt;
-      f.x += (252 - f.x) / (dist || 1) * pull;
-      f.y += (VIEW.waterY + 26 - f.y) / (dist || 1) * pull * 0.55;
+      f.x += (this.scene.landX - f.x) / (dist || 1) * pull;
+      f.y += (landY - f.y) / (dist || 1) * pull * 0.55;
     } else if (f.surging) {
       const speedMul = style === 'dart' ? 1.25 : style === 'heavy' ? 0.85 : 1.05;
       f.x += f.runDir * (95 + f.species.fight * 85) * speedMul * dt;
@@ -477,11 +537,11 @@ export class World {
       f.x += f.runDir * 34 * dt;
       f.y += Math.sin(this.time * 1.8 + f.ph) * 26 * dt;
     }
-    f.x = clamp(f.x, 330, 1246);
-    f.y = clamp(f.y, VIEW.waterY + 30, VIEW.height - 44);
-    f.dir = this.reeling ? -1 : f.runDir;
-    this.line.length = Math.hypot(f.x - 238, f.y - 205);
-    if (this.rng() < dt * (f.kg > 3 ? 10 : 6) && f.y < VIEW.waterY + 70) this.splash(f.x, VIEW.waterY + 3, f.kg > 3);
+    f.x = clamp(f.x, this.scene.fish[0], this.scene.fish[1]);
+    f.y = clamp(f.y, this.waterY + 30, VIEW.height - 44);
+    f.dir = this.reeling ? -this.scene.dir : f.runDir;
+    this.line.length = Math.hypot(f.x - hand.x, f.y - hand.y);
+    if (this.rng() < dt * (f.kg > 3 ? 10 : 6) && f.y < this.waterY + 70) this.splash(f.x, this.waterY + 3, f.kg > 3);
     if (this.line.tension >= 1) { this.snapT = (this.snapT || 0) + dt; if (this.snapT > 0.55) return this.loseFish('snap'); }
     else this.snapT = 0;
     if (this.line.tension <= 0.02 && !this.reeling) { this.line.slack += dt; if (this.line.slack > 3.4) return this.loseFish('escape'); }

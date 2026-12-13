@@ -4,7 +4,7 @@
 [![rank](https://make.fun/badge/best-fishing-game-20261213-1200/HisyamMahfuDz/emberlake-angler/rank.svg)](https://make.fun/bounty/best-fishing-game-20261213-1200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-fishing-game-20261213-1200)
 [![reward](https://make.fun/badge/best-fishing-game-20261213-1200/HisyamMahfuDz/emberlake-angler/reward.svg)](https://make.fun/bounty/best-fishing-game-20261213-1200?utm_source=github&utm_medium=readme&utm_campaign=best-fishing-game-20261213-1200)
 
-# Emberlake Angler v1.1
+# Emberlake Angler v1.2
 
 A complete fishing game in the browser: one sunset lake, three places
 you walk to along the shore path (Reed Shallows, Ember Deep, Moonlit

@@ -2,7 +2,10 @@
 // tap strikes, hold reels, A/D steers; buttons come from the renderer's
 // registry (last drawn wins, so panels sit above the HUD). This file
 // only turns gestures into intentions on the world; rules live there.
-import { PHASE, clamp } from './config.js?v=2';
+// v1.2: aim is measured along the place's cast direction (the deep
+// casts left off its cliff), and input is locked during the
+// lantern-iris journey — any tap then just skips to arrival.
+import { PHASE, clamp } from './config.js?v=3';
 
 export class Input {
   constructor(canvas, world, sound, ui, toGame) {
@@ -30,6 +33,16 @@ export class Input {
     const w = this.world;
     if (!id) return false;
     this.wake();
+    // Travelling: input locked. Mute still works; anything else skips.
+    if (w.phase === PHASE.TRAVEL) {
+      if (id === 'mute') {
+        this.sound.setMuted(!this.sound.muted);
+        this.ui.muted = this.sound.muted;
+        return true;
+      }
+      w.skipTravel();
+      return true;
+    }
     if (id === 'start') { w.startGame(); this.sound.click(); return true; }
     if (id === 'next-day') { w.day++; w.startDay(); this.sound.click(); return true; }
     if (id === 'continue') { w.nextCastOrDayEnd(); this.sound.click(); return true; }
@@ -54,6 +67,7 @@ export class Input {
   actionDown() {
     const w = this.world;
     this.wake();
+    if (w.phase === PHASE.TRAVEL) { w.skipTravel(); return true; }
     if (w.panel) return true;
     if (w.phase === PHASE.AIM) { w.beginCharge(); return true; }
     if (w.phase === PHASE.BITE || w.phase === PHASE.WAIT) {
@@ -85,7 +99,8 @@ export class Input {
       const w = this.world;
       if (w.phase === PHASE.AIM || w.phase === PHASE.CHARGE) {
         const tip = w.rodTip();
-        const ang = Math.atan2(p.y - tip.y, Math.max(60, p.x - tip.x));
+        const along = (p.x - tip.x) * w.scene.dir;
+        const ang = Math.atan2(p.y - tip.y, Math.max(60, along));
         w.aimAngle = clamp(ang, -1.15, -0.18);
       }
     });
@@ -108,9 +123,11 @@ export class Input {
       if (k === 'm') this.press('mute');
       if (k === 'f') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.();
       if (k === 'escape') w.panel = null;
-      if (k === '1' || k === '2' || k === '3') w.setSpot(Number(k) - 1);
-      if (k === 'b') w.panel = w.panel === 'shop' ? null : 'shop';
-      if (k === 'l' || k === 'tab') { e.preventDefault(); w.panel = w.panel === 'log' ? null : 'log'; }
+      if (w.phase !== PHASE.TRAVEL) {
+        if (k === '1' || k === '2' || k === '3') w.setSpot(Number(k) - 1);
+        if (k === 'b') w.panel = w.panel === 'shop' ? null : 'shop';
+        if (k === 'l' || k === 'tab') { e.preventDefault(); w.panel = w.panel === 'log' ? null : 'log'; }
+      }
       if (k === 'enter' && w.phase === PHASE.TITLE) this.press('start');
       if (k === 'enter' && w.phase === PHASE.DAYEND) this.press('next-day');
       if (k === ' ' || k === 'arrowup') { e.preventDefault(); this.actionDown(); }

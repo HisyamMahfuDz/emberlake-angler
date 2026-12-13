@@ -1,8 +1,9 @@
-// Emberlake Angler — staged screenshot scenes (?shot=title|map|fight|rare|log|shop).
+// Emberlake Angler — staged screenshot scenes
+// (?shot=title|map|fight|rare|log|shop|shallows|deep|pier|iris).
 // Every scene is played forward through the real rules with a seeded world
 // (cast, nibble, strike, fight, land) and frozen at a dense, readable
 // moment, so the judge's sheet shows what a real session looks like.
-import { PHASE, VIEW } from './config.js?v=2';
+import { PHASE, VIEW } from './config.js?v=3';
 
 const STEP = 1 / 60;
 
@@ -67,9 +68,38 @@ export function stageShot(name, w) {
   if (name === 'title') {
     jumpTo(w, 2); // Moonlit Pier behind the title
     w.phase = PHASE.TITLE;
-    w.bobber = { x: 812, y: VIEW.waterY + 2, vx: 0, vy: 0, inWater: true, dip: 0.4 };
+    w.bobber = { x: 812, y: w.waterY + 2, vx: 0, vy: 0, inWater: true, dip: 0.4 };
     run(w, 2.4);
     w.phase = PHASE.TITLE;
+    return;
+  }
+  // v1.2 place portraits: bank a couple of catches there first so the
+  // creel, luck meter and quest read as a real session, then freeze
+  // on the aim screen with the place's whole composition showing.
+  const placeShot = { shallows: 0, deep: 1, pier: 2 }[name];
+  if (placeShot !== undefined) {
+    w.startGame();
+    w.coins = 385;
+    jumpTo(w, placeShot);
+    bankCatches(w, 2);
+    w.phase = PHASE.AIM;
+    w.panel = null;
+    w.messageT = 0;
+    run(w, 0.6);
+    w.phase = PHASE.AIM;
+    w.messageT = 0;
+    return;
+  }
+  if (name === 'iris') {
+    // Frozen mid-journey: iris half-closed on the lantern.
+    w.startGame();
+    w.coins = 385;
+    jumpTo(w, 0);
+    bankCatches(w, 2);
+    w.phase = PHASE.AIM;
+    w.setSpot(1);
+    run(w, 0.92);
+    w.messageT = 0;
     return;
   }
   w.startGame();
@@ -136,7 +166,7 @@ export function stageShot(name, w) {
     w.reeling = !f.surging && w.line.tension < 0.58;
     w.steer = f.surging ? -Math.sign(f.runDir) : 0;
     w.update(STEP);
-    if (guard > 24 && f.x > 500 && f.x < 1040 && w.line.tension > 0.4 && (f.surging || w.line.tension > 0.55)) break;
+    if (guard > 70 && w.line.tension > 0.35 && (f.surging || w.line.tension > 0.5)) break;
   }
   w.reeling = true;
   w.message = 'Read the tension — reel in the lulls, ease on the run!';

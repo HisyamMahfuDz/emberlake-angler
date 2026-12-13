@@ -1,15 +1,16 @@
-// Emberlake Angler v1.1 — boot and frame loop.
+// Emberlake Angler v1.2 — boot and frame loop.
 // One persistent canvas inside an absolutely centred, container-scaled
 // stage (the canvas is never rebuilt, so clicks never flicker), portrait
 // rotate overlay with Play anyway, fixed-step simulation, sound hooks on
 // phase changes, localStorage progress, and the develop-web-game test
 // hooks (render_game_to_text / advanceTime) for scripted playtests.
-import { PHASE, VIEW } from './config.js?v=2';
-import { World } from './world.js?v=2';
-import { drawGame } from './render.js?v=2';
-import { Input } from './input.js?v=2';
-import { SoundBank } from './audio.js?v=2';
-import { stageShot } from './shots.js?v=2';
+import { PHASE, VIEW } from './config.js?v=3';
+import { World } from './world.js?v=3';
+import { drawGame } from './render.js?v=3';
+import { Input } from './input.js?v=3';
+import { SoundBank } from './audio.js?v=3';
+import { stageShot } from './shots.js?v=3';
+import { invalidateSceneCache } from './scene.js?v=3';
 
 const params = new URLSearchParams(location.search);
 const seed = Number(params.get('seed') || 7);
@@ -57,9 +58,10 @@ function fitStage() {
   document.body.classList.toggle('touch', matchMedia('(pointer: coarse)').matches);
 }
 new ResizeObserver(fitStage).observe(document.documentElement);
-window.addEventListener('resize', fitStage);
-window.addEventListener('orientationchange', fitStage);
+window.addEventListener('resize', () => { fitStage(); invalidateSceneCache(); });
+window.addEventListener('orientationchange', () => { fitStage(); invalidateSceneCache(); });
 fitStage();
+sound.setPlace(world.spot.id);
 
 function toGame(e) {
   const rect = canvas.getBoundingClientRect();
@@ -82,6 +84,8 @@ function soundHooks() {
     if (world.phase === PHASE.WAIT && lastPhase === PHASE.FLY) { sound.plop(); sound.splash(); }
     if (world.phase === PHASE.CAUGHT) saveProgress();
     if (world.phase === PHASE.LOST) sound.snap();
+    // Arriving somewhere new retunes the ambience to that place.
+    if (lastPhase === PHASE.TRAVEL && world.phase === PHASE.AIM) sound.setPlace(world.spot.id);
     lastPhase = world.phase;
   }
   if (world.creel.length > lastCreel) {
@@ -98,7 +102,14 @@ const STEP = 1 / 60;
 let accumulator = 0;
 let last = performance.now();
 let saveTick = 0;
+let travelWallStart = 0;
 function frame(now) {
+  // Travel safety: if the iris journey ever stalls (hidden tab, slow
+  // phone), arrive anyway after 3 wall-clock seconds.
+  if (world.phase === PHASE.TRAVEL) {
+    if (!travelWallStart) travelWallStart = now;
+    else if (now - travelWallStart > 3000) { world.skipTravel(); travelWallStart = 0; }
+  } else travelWallStart = 0;
   accumulator += Math.min(0.1, (now - last) / 1000);
   last = now;
   while (accumulator >= STEP) {
@@ -122,7 +133,7 @@ window.advanceTime = (ms) => {
   drawGame(ctx, world, ui);
 };
 window.render_game_to_text = () => JSON.stringify({
-  note: 'origin top-left, x right, y down, logical 1280x720, waterline y=292',
+  note: `origin top-left, x right, y down, logical 1280x720, waterline y=${world.waterY} at ${world.spot.name}`,
   phase: world.phase,
   panel: world.panel,
   day: world.day,
@@ -155,4 +166,4 @@ window.render_game_to_text = () => JSON.stringify({
   stats: world.stats,
   message: world.messageT > 0 ? world.message : '',
 });
-window.__emberlake = { world, ui };
+window.__emberlake = { world, ui, sound };
