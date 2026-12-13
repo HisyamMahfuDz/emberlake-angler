@@ -2,7 +2,7 @@
 // Each scene plays the real rules forward with a seeded world (cast, wait,
 // strike, fight, land) so the frame is what a real session looks like,
 // then freezes at the densest readable moment for the judge's sheet.
-import { PHASE, VIEW } from './config.js';
+import { PHASE, VIEW } from './config.js?v=2';
 
 const STEP = 1 / 60;
 function run(w, seconds, fn) {
@@ -47,11 +47,23 @@ function bankCatches(w, target) {
   }
 }
 
+function jumpTo(w, i) { w.spotIndex = i; w.travel = null; w.spawnAmbient(); }
+
 export function stageShot(name, w) {
   w.coins = 385;
+  if (name === 'map' || name === 'log') {
+    w.startGame(); w.coins = 385;
+    bankCatches(w, 3);
+    jumpTo(w, 1); bankCatches(w, 5);
+    w.panel = name;
+    w.phase = PHASE.AIM;
+    run(w, 1.0);
+    w.panel = name; w.messageT = 0;
+    return;
+  }
   if (name === 'title') {
-    // Title over a living lake: a cast already out, a fish circling the bobber.
-    w.setSpot(2);
+    // Title over a living lake: a cast already out, a shadow circling.
+    jumpTo(w, 2);
     w.phase = PHASE.TITLE;
     w.bobber = { x: 812, y: VIEW.waterY + 2, vx: 0, vy: 0, inWater: true, dip: 0.4 };
     run(w, 2.4);
@@ -61,7 +73,7 @@ export function stageShot(name, w) {
   w.startGame();
   w.coins = 385;
   if (name === 'shop') {
-    w.setSpot(1);
+    jumpTo(w, 1);
     bankCatches(w, 5);
     w.panel = 'shop';
     w.phase = PHASE.AIM;
@@ -73,7 +85,7 @@ export function stageShot(name, w) {
   if (name === 'rare') {
     // Fish the Moonlit Pier honestly until a 4-star-or-better catch lands,
     // then freeze on its catch card (seed 7: a Moon Koi on the third fish).
-    w.setSpot(2);
+    jumpTo(w, 2);
     let tries = 0;
     while (tries++ < 12) {
       if (playCatch(w, 0.5 + (tries % 4) * 0.14)) {
@@ -94,7 +106,7 @@ export function stageShot(name, w) {
   // fight (the cover): bank a few catches first so the creel counter and
   // mini-log are populated, then freeze mid-fight — fish on the line,
   // tension in the safe zone, quest and day's worth on screen.
-  w.setSpot(1);
+  jumpTo(w, 1);
   bankCatches(w, 4);
   w.phase = PHASE.AIM; w.aimAngle = -0.6;
   w.beginCharge(); run(w, 0.78); w.releaseCast();

@@ -1,7 +1,7 @@
 // Emberlake Angler — input: mouse aim, hold/release cast, strike timing,
 // hold-to-reel with A/D rod steering, spot keys, panels, touch action button.
 // Intentions go into the world; this file owns no game rules.
-import { PHASE, clamp } from './config.js';
+import { PHASE, clamp } from './config.js?v=2';
 
 export class Input {
   constructor(canvas, world, sound, ui, toGame) {
@@ -27,6 +27,13 @@ export class Input {
     if (id === 'next-day') { w.day++; w.startDay(); this.sound.click(); return true; }
     if (id === 'continue') { w.nextCastOrDayEnd(); this.sound.click(); return true; }
     if (id.startsWith('spot:')) { w.setSpot(Number(id.slice(5))); this.sound.click(); return true; }
+    if (id === 'open-map') { if (w.phase === PHASE.AIM) w.panel = 'map'; this.sound.click(); return true; }
+    if (id === 'mute') {
+      this.sound.setMuted(!this.sound.muted);
+      this.ui.muted = this.sound.muted;
+      w.say(this.sound.muted ? 'Sound off' : 'Sound on', 1.4);
+      return true;
+    }
     if (id === 'open-shop') { w.panel = 'shop'; this.sound.click(); return true; }
     if (id === 'open-log') { w.panel = 'log'; this.sound.click(); return true; }
     if (id === 'close-panel') { w.panel = null; this.sound.click(); return true; }
@@ -83,7 +90,7 @@ export class Input {
       const k = e.key.toLowerCase();
       this.keys.add(k);
       const w = this.world;
-      if (k === 'm') { this.sound.muted = !this.sound.muted; w.say(this.sound.muted ? 'Sound off' : 'Sound on', 1.4); }
+      if (k === 'm') { this.sound.setMuted(!this.sound.muted); this.ui.muted = this.sound.muted; w.say(this.sound.muted ? 'Sound off' : 'Sound on', 1.4); }
       if (k === 'f') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.();
       if (k === 'escape') { w.panel = null; }
       if (k === '1' || k === '2' || k === '3') w.setSpot(Number(k) - 1);

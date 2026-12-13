@@ -1,7 +1,8 @@
-// Emberlake Angler — the simulation: cast, sink, nibble, bite, fight, catch,
-// creel/log, shop, quest, weather and the day cycle. Rendering reads this
-// state; input writes intentions into it. Seeded RNG keeps shots repeatable.
-import { BAITS, DAY_CASTS, LINES, PHASE, QUESTS, RODS, SPOTS, SPECIES, VIEW, WEATHERS, clamp, speciesById } from './config.js';
+// Emberlake Angler v1.1 — simulation.
+// Places you walk to, fair rarity everywhere, hidden fish until the reveal,
+// a luck (pity) meter, a species collection, exploring quests, onboarding
+// hints and save/restore. Rendering reads this state; input writes intent.
+import { BAITS, DAY_CASTS, LINES, PHASE, QUESTS, RODS, SPOTS, VIEW, WEATHERS, clamp, speciesAt, speciesById } from './config.js?v=2';
 
 export { PHASE };
 
@@ -16,31 +17,34 @@ export class World {
     this.seed = seed;
     this.time = 0;
     this.phase = PHASE.TITLE;
-    this.screenFade = 0; // 1 -> 0 only on screen change (anti-flicker rule)
+    this.screenFade = 0;
     this.coins = 85;
     this.day = 1;
     this.castsLeft = DAY_CASTS;
     this.spotIndex = 0;
+    this.travel = null; // {from, to, t, dur} while walking the path
     this.rodTier = 0; this.lineTier = 0; this.baitId = 'worm';
     this.ownedBaits = new Set(['worm']);
-    this.creel = [];           // today's catches, counted
-    this.log = [];             // every catch this session, newest last
+    this.creel = [];
+    this.log = [];
+    this.collection = new Set(); // species ids ever landed (creel ???)
+    this.luck = 0;               // pity meter 0..1
     this.dayValue = 0;
     this.bestKg = 0;
     this.weather = WEATHERS[0];
     this.quest = QUESTS[0]; this.questDone = false;
-    this.panel = null;         // 'shop' | 'log' | null
-    this.message = '';
-    this.messageT = 0;
-    this.aimAngle = -0.62;     // radians from horizontal
+    this.panel = null; // 'shop' | 'log' | 'map' | null
+    this.message = ''; this.messageT = 0;
+    this.aimAngle = -0.62;
     this.charge = 0;
     this.rodBend = 0;
-    this.steer = 0;            // -1 left, +1 right (rod steering in a fight)
+    this.steer = 0;
     this.reeling = false;
+    this.shake = 0; // juice: small screen shake on strike/land
     this.bobber = { x: 0, y: 0, vx: 0, vy: 0, inWater: false, dip: 0 };
     this.line = { tension: 0, slack: 0, length: 0 };
-    this.fish = null;          // hooked fish during BITE/FIGHT
-    this.swimmers = [];        // ambient + interested fish under the surface
+    this.fish = null;
+    this.swimmers = [];
     this.particles = [];
     this.rings = [];
     this.birds = [];
@@ -57,9 +61,46 @@ export class World {
   get bait() { return BAITS.find((b) => b.id === this.baitId); }
   rodTip() { return { x: 302 + this.rodBend * 22, y: 164 - this.charge * 16 + this.rodBend * 38 }; }
   anglerHand() { return { x: 222, y: 238 }; }
+  // Palette blend while travelling, so the walk visibly changes the place.
+  paletteMix() {
+    if (!this.travel) return { a: this.spot.palette, b: this.spot.palette, t: 0 };
+    const t = clamp(this.travel.t / this.travel.dur, 0, 1);
+    return { a: SPOTS[this.travel.from].palette, b: SPOTS[this.travel.to].palette, t };
+  }
 
   say(text, seconds = 2.6) { this.message = text; this.messageT = seconds; }
   setPhase(p) { if (this.phase !== p) { this.phase = p; this.screenFade = Math.max(this.screenFade, 0.001); } }
+
+  // ---- save / restore (localStorage handled by main, try/catch there) ----
+  serialize() {
+    return {
+      coins: this.coins, day: this.day, rodTier: this.rodTier, lineTier: this.lineTier,
+      baitId: this.baitId, ownedBaits: [...this.ownedBaits], luck: this.luck,
+      collection: [...this.collection], bestKg: this.bestKg, spotIndex: this.spotIndex,
+      stats: this.stats,
+      log: this.log.slice(-60).map((c) => ({ speciesId: c.speciesId, kg: c.kg, value: c.value, stars: c.stars, day: c.day, spot: c.spot })),
+    };
+  }
+  restore(data) {
+    if (!data || typeof data !== 'object') return false;
+    try {
+      this.coins = Number(data.coins) || this.coins;
+      this.day = Math.max(1, Number(data.day) || 1);
+      this.rodTier = clamp(Number(data.rodTier) || 0, 0, RODS.length - 1);
+      this.lineTier = clamp(Number(data.lineTier) || 0, 0, LINES.length - 1);
+      if (BAITS.some((b) => b.id === data.baitId)) this.baitId = data.baitId;
+      this.ownedBaits = new Set(['worm', ...(data.ownedBaits || [])]);
+      this.luck = clamp(Number(data.luck) || 0, 0, 1);
+      this.collection = new Set((data.collection || []).filter((id) => speciesById(id)));
+      this.bestKg = Number(data.bestKg) || 0;
+      this.spotIndex = clamp(Number(data.spotIndex) || 0, 0, SPOTS.length - 1);
+      if (data.stats) this.stats = { ...this.stats, ...data.stats };
+      this.log = (data.log || []).filter((c) => speciesById(c.speciesId))
+        .map((c) => ({ ...c, name: speciesById(c.speciesId).name, species: speciesById(c.speciesId) }));
+      this.spawnAmbient();
+      return true;
+    } catch { return false; }
+  }
 
   dealQuest() {
     this.quest = QUESTS[Math.floor(this.rng() * QUESTS.length)];
@@ -67,7 +108,7 @@ export class World {
   }
   questProgress() {
     const q = this.quest;
-    if (q.metric === 'count') return this.creel.length;
+    if (q.metric === 'places') return new Set(this.creel.map((c) => c.spotId)).size;
     if (q.metric === 'value') return this.dayValue;
     if (q.metric === 'stars') return this.creel.reduce((m, c) => Math.max(m, c.stars), 0);
     if (q.metric === 'kg') return Math.floor(this.creel.reduce((m, c) => Math.max(m, c.kg), 0) * 10) / 10;
@@ -89,18 +130,18 @@ export class World {
     this.birds = [];
     for (let i = 0; i < 7; i++) this.birds.push({ x: this.rng() * VIEW.width, y: 40 + this.rng() * 110, v: 14 + this.rng() * 22, ph: this.rng() * 9 });
   }
+
+  // Fair tables: rarity first (40/40/20 everywhere), then a species of this
+  // place. Luck meter, bait and weather only nudge the rare slice.
+  rareChance() {
+    return clamp(0.2 + this.luck * 0.28 + this.bait.rare * 0.45 + this.weather.rare * 0.35, 0.2, 0.58);
+  }
   pickSpecies() {
-    const weights = { ...this.spot.weights };
-    const rareBoost = 1 + (this.spot.rareBonus + this.bait.rare + this.weather.rare) * 6;
-    let total = 0;
-    for (const [id, w] of Object.entries(weights)) {
-      const sp = speciesById(id);
-      weights[id] = w * (sp.stars >= 3 ? rareBoost : 1);
-      total += weights[id];
-    }
-    let roll = this.rng() * total;
-    for (const [id, w] of Object.entries(weights)) { roll -= w; if (roll <= 0) return speciesById(id); }
-    return SPECIES[0];
+    const rare = this.rareChance();
+    const roll = this.rng();
+    const tier = roll < rare ? 'rare' : roll < rare + 0.4 ? 'mid' : 'common';
+    const pool = speciesAt(this.spot.id, tier);
+    return pool[Math.floor(this.rng() * pool.length)];
   }
   newSwimmer(anywhere = false) {
     const sp = this.pickSpecies();
@@ -122,13 +163,24 @@ export class World {
     this.setPhase(PHASE.AIM);
     this.say(`Day ${this.day} · ${this.weather.name} — ${this.quest.text}`, 3.6);
   }
-  startGame() { this.day = 1; this.startDay(); }
+  startGame() { this.startDay(); }
 
+  // Walk to a place: 1.6s journey, palette cross-fades, name announced.
   setSpot(i) {
+    i = clamp(i, 0, SPOTS.length - 1);
+    if (i === this.spotIndex || this.travel) { this.panel = null; return; }
     if (this.phase !== PHASE.AIM && this.phase !== PHASE.TITLE) return;
-    this.spotIndex = clamp(i, 0, SPOTS.length - 1);
+    this.panel = null;
+    this.travel = { from: this.spotIndex, to: i, t: 0, dur: 1.6 };
+    this.phase = PHASE.TRAVEL;
+    this.say(`Walking to ${SPOTS[i].name}…`, 1.7);
+  }
+  arriveSpot() {
+    this.spotIndex = this.travel.to;
+    this.travel = null;
     this.spawnAmbient();
-    this.say(`${this.spot.name} — ${this.spot.blurb}`, 3);
+    this.phase = PHASE.AIM;
+    this.say(`${this.spot.name} — ${this.spot.blurb}`, 3.2);
   }
 
   beginCharge() {
@@ -170,10 +222,12 @@ export class World {
 
   scheduleBite() {
     const speed = this.spot.biteSpeed * this.bait.bite * this.weather.bite;
-    this.biteAt = this.time + (2.2 + this.rng() * 3.6) / speed;
-    this.nibbleAt = this.time + 0.9 / speed;
-    // One swimmer becomes the interested fish and homes to the bobber.
-    const sp = this.pickSpecies();
+    // Onboarding: the very first casts bite fast and kind (<60s to a fish).
+    const firstTimer = this.stats.landed === 0 && this.stats.casts <= 2;
+    this.biteAt = this.time + (firstTimer ? 1.1 + this.rng() * 1.2 : (2.2 + this.rng() * 3.6) / speed);
+    this.nibbleAt = this.time + (firstTimer ? 0.45 : 0.9 / speed);
+    let sp = this.pickSpecies();
+    if (firstTimer) { const pool = speciesAt(this.spot.id, 'common'); sp = pool[Math.floor(this.rng() * pool.length)]; }
     this.interested = {
       species: sp, x: this.bobber.x + (this.rng() < 0.5 ? -260 : 260),
       y: VIEW.waterY + 60 + sp.depth * 320, dir: 1, speed: 90, ph: this.rng() * 9,
@@ -182,22 +236,42 @@ export class World {
     this.swimmers.push(this.interested);
   }
 
+  // What the player may know before the reveal: size + movement, no name.
+  shadowHint() {
+    if (!this.fish) return '';
+    const kg = this.fish.kg;
+    const size = kg < 0.9 ? 'small' : kg < 3 ? 'medium' : 'LARGE';
+    const move = { dart: 'darting in quick bursts', heavy: 'pulling slow and heavy', turn: 'turning side to side' }[this.spot.fightStyle];
+    return `Something ${size} is on the line — ${move}…`;
+  }
+
   hookAttempt() {
     if (this.phase === PHASE.BITE) {
-      const quality = this.biteWindow > 0.42 ? 'PERFECT HOOK!' : this.biteWindow > 0.18 ? 'Hooked!' : 'Just in time!';
+      // Strike timing matters: late strikes can slip the hook.
+      const w = this.biteWindow;
+      if (w < 0.16 && this.rng() < 0.35) {
+        this.say('Too late — the hook slipped out!', 2.2);
+        this.luck = clamp(this.luck + 0.05, 0, 1);
+        this.swimmers = this.swimmers.filter((s) => s !== this.interested);
+        this.nextCastOrDayEnd();
+        return 'slipped';
+      }
+      const quality = w > 0.42 ? 'PERFECT HOOK!' : w > 0.18 ? 'Hooked!' : 'Just in time!';
       if (quality.startsWith('PERFECT')) this.stats.perfect++;
       this.stats.hooked++;
       const sp = this.interested.species;
       const kg = Math.round((sp.kg[0] + Math.pow(this.rng(), 1.6) * (sp.kg[1] - sp.kg[0])) * 100) / 100;
       this.fish = {
         species: sp, kg, x: this.interested.x, y: this.interested.y,
-        dir: this.interested.dir, stamina: 0.55 + sp.fight * 0.75 + kg * 0.06,
+        dir: this.interested.dir,
+        stamina: (0.55 + sp.fight * 0.75 + kg * 0.06) * (quality.startsWith('PERFECT') ? 0.88 : 1),
         runT: 0, runDir: 1, ph: this.rng() * 9, scale: 0.8 + Math.min(0.85, kg * 0.13),
         value: Math.round(sp.value * (0.7 + kg / sp.kg[1]) * (1 + (sp.stars - 1) * 0.12)),
       };
       this.line = { tension: 0.34, slack: 0, length: Math.hypot(this.fish.x - 238, this.fish.y - 200) };
       this.swimmers = this.swimmers.filter((s) => s !== this.interested);
       this.phase = PHASE.FIGHT;
+      this.shake = Math.max(this.shake, 0.35);
       this.say(quality, 1.6);
       this.splash(this.fish.x, VIEW.waterY + 4, true);
       return 'hooked';
@@ -208,25 +282,33 @@ export class World {
 
   landFish() {
     const f = this.fish;
+    const isNew = !this.collection.has(f.species.id);
     const entry = {
       speciesId: f.species.id, name: f.species.name, kg: f.kg, value: f.value,
-      stars: f.species.stars, day: this.day, spot: this.spot.name, species: f.species,
+      stars: f.species.stars, day: this.day, spot: this.spot.name, spotId: this.spot.id,
+      species: f.species, isNew,
     };
     this.creel.push(entry);
     this.log.push(entry);
+    this.collection.add(f.species.id);
     this.dayValue += f.value;
     this.coins += f.value;
     this.bestKg = Math.max(this.bestKg, f.kg);
     this.stats.landed++;
     this.combo++;
+    // Pity: ordinary catches fill the luck meter, a rare empties it.
+    this.luck = f.species.tier === 'rare' ? 0 : clamp(this.luck + 0.09, 0, 1);
     this.caughtCard = { ...entry, t: 0, count: this.creel.length };
     this.phase = PHASE.CAUGHT;
-    this.burst(300, 250, 'spark', 30);
+    this.shake = Math.max(this.shake, f.species.tier === 'rare' ? 0.5 : 0.25);
+    this.splash(300, VIEW.waterY + 3, true);
+    this.burst(300, 250, 'spark', f.species.tier === 'rare' ? 46 : 30);
     this.checkQuest();
   }
   loseFish(reason) {
     if (reason === 'snap') this.stats.snapped++; else this.stats.escaped++;
     this.combo = 0;
+    this.luck = clamp(this.luck + 0.06, 0, 1);
     this.phase = PHASE.LOST;
     this.lostT = 0;
     this.say(reason === 'snap' ? 'The line snapped! Ease off when it runs.' : 'It shook the hook. Keep gentle tension.', 3);
@@ -262,11 +344,28 @@ export class World {
     return false;
   }
 
+  // Onboarding hint for the current moment (first minutes only).
+  hint() {
+    if (this.stats.landed >= 2) return '';
+    switch (this.phase) {
+      case PHASE.AIM: return 'Hold to charge your cast, release to throw — aim with mouse / finger';
+      case PHASE.CHARGE: return 'Release to cast!';
+      case PHASE.WAIT: return 'Watch the bobber… small dips are nibbles';
+      case PHASE.BITE: return 'STRIKE now — tap / SPACE!';
+      case PHASE.FIGHT: return 'Hold to reel when calm · release when it runs · steer A/D';
+      default: return '';
+    }
+  }
+
   update(dt) {
     this.time += dt;
     if (this.messageT > 0) this.messageT -= dt;
     if (this.screenFade > 0) this.screenFade = Math.max(0, this.screenFade - dt * 2.4);
-    // Ambient life always swims, whatever the phase: the lake never freezes.
+    if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 1.8);
+    if (this.phase === PHASE.TRAVEL && this.travel) {
+      this.travel.t += dt;
+      if (this.travel.t >= this.travel.dur) this.arriveSpot();
+    }
     for (const s of this.swimmers) {
       s.ph += dt * 6;
       if (s.state === 'approach' && this.bobber.inWater) {
@@ -304,7 +403,7 @@ export class World {
         const dist = Math.round((b.x - 238) / 9);
         this.splash(b.x, VIEW.waterY + 3, Math.abs(b.vx) > 430);
         this.phase = PHASE.WAIT;
-        this.say(dist > 62 ? `Long cast — ${dist} m, into the deep water` : `Cast ${dist} m out. Watch the bobber…`, 2.2);
+        this.say(dist > 62 ? `Long cast — ${dist} m out` : `Cast ${dist} m out. Watch the bobber…`, 2.2);
         this.scheduleBite();
       }
       if (b.x > 1264) { b.x = 1264; b.vx *= -0.25; }
@@ -314,7 +413,6 @@ export class World {
       const b = this.bobber;
       b.dip = Math.max(0, b.dip - dt * 3);
       if (this.time >= this.nibbleAt && this.time < this.biteAt) {
-        // Nibbles telegraph the bite: small dips, rings, the fish circles.
         if (Math.sin(this.time * 7) > 0.86) { b.dip = 0.55; if (this.rng() < 0.3) this.rings.push({ x: b.x, y: VIEW.waterY + 3, r: 3, max: 30, a: 0.5 }); }
       }
       if (this.time >= this.biteAt) {
@@ -330,6 +428,7 @@ export class World {
       this.biteWindow -= dt;
       if (this.biteWindow <= 0) {
         this.say('It stole the bait… strike on the !', 2.4);
+        this.luck = clamp(this.luck + 0.04, 0, 1);
         this.swimmers = this.swimmers.filter((s) => s !== this.interested);
         this.nextCastOrDayEnd();
       }
@@ -342,16 +441,20 @@ export class World {
 
   updateFight(dt) {
     const f = this.fish;
+    const style = this.spot.fightStyle;
     f.ph += dt * (7 + f.species.fight * 5);
     f.runT -= dt;
     if (f.runT <= 0) {
-      f.runT = 0.9 + this.rng() * 1.5;
-      f.runDir = this.rng() < 0.5 ? -1 : 1;
-      f.surging = this.rng() < 0.42 + f.species.fight * 0.25;
+      // Place character: shallows dart (short frequent), deep pulls heavy
+      // (long surges), pier turns (direction flips often).
+      if (style === 'dart') { f.runT = 0.45 + this.rng() * 0.7; f.surging = this.rng() < 0.55; }
+      else if (style === 'heavy') { f.runT = 1.4 + this.rng() * 1.6; f.surging = this.rng() < 0.5 + f.species.fight * 0.2; }
+      else { f.runT = 0.7 + this.rng() * 0.9; f.surging = this.rng() < 0.48; }
+      f.runDir = style === 'turn' && this.rng() < 0.65 ? -f.runDir : (this.rng() < 0.5 ? -1 : 1);
     }
     const tired = clamp(1 - f.stamina, 0, 1);
-    const fishPull = f.species.fight * (f.surging ? 1.25 : 0.55) * (1 - tired * 0.55);
-    // Reading the fish: steering the rod against its run bleeds tension.
+    const stylePull = style === 'heavy' ? 1.18 : style === 'dart' ? 0.92 : 1.0;
+    const fishPull = f.species.fight * stylePull * (f.surging ? 1.25 : 0.55) * (1 - tired * 0.55);
     const steerHelp = this.steer !== 0 && Math.sign(this.steer) !== Math.sign(f.runDir) ? 0.2 : 0;
     const reelGain = this.reeling ? 0.17 * this.rod.control : 0;
     this.line.tension = clamp(
@@ -359,7 +462,6 @@ export class World {
       0, 1.25,
     );
     this.rodBend += (clamp(this.line.tension, 0, 1) - this.rodBend) * Math.min(1, dt * 9);
-    // Line length: reeling wins line back, surges take it away.
     const dist = Math.hypot(f.x - 238, f.y - 205);
     if (this.reeling && this.line.tension < 0.92) {
       f.stamina -= dt * (0.16 + this.rod.control * 0.1) * (f.surging ? 0.35 : 1);
@@ -367,8 +469,9 @@ export class World {
       f.x += (252 - f.x) / (dist || 1) * pull;
       f.y += (VIEW.waterY + 26 - f.y) / (dist || 1) * pull * 0.55;
     } else if (f.surging) {
-      f.x += f.runDir * (95 + f.species.fight * 85) * dt;
-      f.y += Math.sin(this.time * 2.2 + f.ph) * 46 * dt;
+      const speedMul = style === 'dart' ? 1.25 : style === 'heavy' ? 0.85 : 1.05;
+      f.x += f.runDir * (95 + f.species.fight * 85) * speedMul * dt;
+      f.y += Math.sin(this.time * (style === 'turn' ? 3.4 : 2.2) + f.ph) * (style === 'turn' ? 70 : 46) * dt;
       f.stamina -= dt * 0.045;
     } else {
       f.x += f.runDir * 34 * dt;
@@ -378,8 +481,7 @@ export class World {
     f.y = clamp(f.y, VIEW.waterY + 30, VIEW.height - 44);
     f.dir = this.reeling ? -1 : f.runDir;
     this.line.length = Math.hypot(f.x - 238, f.y - 205);
-    if (this.rng() < dt * 6 && f.y < VIEW.waterY + 70) this.splash(f.x, VIEW.waterY + 3);
-    // Fail states are readable: red tension held = snap; full slack = escape.
+    if (this.rng() < dt * (f.kg > 3 ? 10 : 6) && f.y < VIEW.waterY + 70) this.splash(f.x, VIEW.waterY + 3, f.kg > 3);
     if (this.line.tension >= 1) { this.snapT = (this.snapT || 0) + dt; if (this.snapT > 0.55) return this.loseFish('snap'); }
     else this.snapT = 0;
     if (this.line.tension <= 0.02 && !this.reeling) { this.line.slack += dt; if (this.line.slack > 3.4) return this.loseFish('escape'); }
@@ -393,6 +495,8 @@ export class World {
       value: this.dayValue, coins: this.coins, bestKg: this.creel.reduce((m, c) => Math.max(m, c.kg), 0),
       quest: this.quest.text, questDone: this.questDone,
       species: new Set(this.creel.map((c) => c.speciesId)).size,
+      places: new Set(this.creel.map((c) => c.spotId)).size,
+      collection: this.collection.size,
     };
   }
 }

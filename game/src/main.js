@@ -2,18 +2,32 @@
 // (ResizeObserver), portrait rotate overlay with Play anyway, fixed-step
 // loop, sound hooks on phase changes, and the develop-web-game test hooks
 // (window.render_game_to_text / window.advanceTime) for scripted playtests.
-import { PHASE, VIEW } from './config.js';
-import { World } from './world.js';
-import { drawGame } from './render.js';
-import { Input } from './input.js';
-import { SoundBank } from './audio.js';
-import { stageShot } from './shots.js';
+import { PHASE, VIEW } from './config.js?v=2';
+import { World } from './world.js?v=2';
+import { drawGame } from './render.js?v=2';
+import { Input } from './input.js?v=2';
+import { SoundBank } from './audio.js?v=2';
+import { stageShot } from './shots.js?v=2';
 
 const params = new URLSearchParams(location.search);
 const seed = Number(params.get('seed') || 7);
 const world = new World(seed);
 const sound = new SoundBank();
-const ui = { buttons: [], hoverId: null };
+const ui = { buttons: [], hoverId: null, muted: sound.muted };
+// Progress persists across visits (coins/gear/collection/luck); staged
+// screenshot scenes and ?fresh=1 start clean. All storage is try/catch.
+const SAVE_KEY = 'emberlake-angler-v11';
+if (!params.get('shot') && !params.get('fresh')) {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (raw) world.restore(JSON.parse(raw));
+  } catch { /* storage unavailable: play session-only */ }
+}
+let saveTick = 0;
+function saveProgress() {
+  if (params.get('shot')) return;
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(world.serialize())); } catch { /* ignore */ }
+}
 
 const stage = document.getElementById('stage');
 const canvas = document.getElementById('game');
@@ -62,7 +76,8 @@ let lastQuestDone = world.questDone;
 function soundHooks() {
   if (world.phase !== lastPhase) {
     if (world.phase === PHASE.BITE) sound.bite();
-    if (world.phase === PHASE.WAIT && lastPhase === PHASE.FLY) sound.splash();
+    if (world.phase === PHASE.WAIT && lastPhase === PHASE.FLY) { sound.plop(); sound.splash(); }
+    if (world.phase === PHASE.CAUGHT) saveProgress();
     if (world.phase === PHASE.LOST) sound.snap();
     lastPhase = world.phase;
   }
@@ -82,6 +97,7 @@ function frame(now) {
   accumulator += Math.min(0.1, (now - last) / 1000);
   last = now;
   while (accumulator >= STEP) { if (!shot) world.update(STEP); accumulator -= STEP; } // ?shot= freezes the staged moment
+  if (++saveTick % 600 === 0) saveProgress();
   soundHooks();
   drawGame(ctx, world, ui);
   requestAnimationFrame(frame);
@@ -106,11 +122,17 @@ window.render_game_to_text = () => JSON.stringify({
   creel: world.creel.map((c) => ({ name: c.name, kg: c.kg, value: c.value, stars: c.stars })),
   gear: { rod: world.rod.name, line: world.lineGear.name, bait: world.bait.name },
   bobber: { x: Math.round(world.bobber.x), y: Math.round(world.bobber.y), inWater: world.bobber.inWater },
+  // hidden until landed: text state mirrors what the player may know
   fish: world.fish ? {
-    name: world.fish.species.name, kg: world.fish.kg,
+    shadowHint: world.shadowHint(),
     x: Math.round(world.fish.x), y: Math.round(world.fish.y),
     stamina: Math.round(world.fish.stamina * 100) / 100, surging: !!world.fish.surging,
   } : null,
+  luck: Math.round(world.luck * 100) / 100,
+  rareChance: Math.round(world.rareChance() * 100) / 100,
+  collection: [...world.collection],
+  travelling: !!world.travel,
+  hint: world.hint(),
   tension: Math.round(world.line.tension * 100) / 100,
   swimmers: world.swimmers.length,
   stats: world.stats,

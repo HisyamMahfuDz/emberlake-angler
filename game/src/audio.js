@@ -2,7 +2,16 @@
 // cast whoosh, splash, nibble plips, bite alarm, reel clicks, catch chime,
 // coin arpeggio and a soft lake ambience. M toggles mute.
 export class SoundBank {
-  constructor() { this.ctx = null; this.muted = false; this.ambientOn = false; }
+  constructor() {
+    this.ctx = null; this.ambientOn = false;
+    this.muted = false;
+    try { this.muted = localStorage.getItem('emberlake-muted') === '1'; } catch { /* private mode */ }
+  }
+  setMuted(m) {
+    this.muted = !!m;
+    try { localStorage.setItem('emberlake-muted', m ? '1' : '0'); } catch { /* ignore */ }
+  }
+  plop() { this.tone(420, 0.16, 'sine', 0.12, 130); this.noise(0.14, 0.08, 600); }
   ensure() {
     if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return true; }
     try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch { return false; }
@@ -49,10 +58,31 @@ export class SoundBank {
   startAmbience() {
     if (this.ambientOn || !this.ensure()) return;
     this.ambientOn = true;
+    // soft water wash: looping filtered noise at low gain
+    try {
+      const len = this.ctx.sampleRate * 2;
+      const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      let last = 0;
+      for (let i = 0; i < len; i++) { last = last * 0.98 + (Math.random() * 2 - 1) * 0.02; data[i] = last * 3; }
+      const src = this.ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+      const filter = this.ctx.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = 420;
+      const g = this.ctx.createGain(); g.gain.value = this.muted ? 0 : 0.05;
+      src.connect(filter).connect(g).connect(this.ctx.destination);
+      src.start();
+      this.ambientGain = g;
+      setInterval(() => { if (this.ambientGain) this.ambientGain.gain.value = this.muted ? 0 : 0.05; }, 800);
+    } catch { /* ambience is optional */ }
     const chirp = () => {
       if (!this.muted) this.tone(2100 + Math.random() * 900, 0.14, 'sine', 0.016, 2600 + Math.random() * 700);
       setTimeout(chirp, 2600 + Math.random() * 5200);
     };
     chirp();
+    // crickets: three quick pulses, dusk chorus
+    const cricket = () => {
+      if (!this.muted) for (let i = 0; i < 3; i++) this.tone(4300, 0.05, 'sine', 0.012, null, i * 0.09);
+      setTimeout(cricket, 1800 + Math.random() * 3600);
+    };
+    cricket();
   }
 }
