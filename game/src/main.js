@@ -1,7 +1,9 @@
-// Emberlake Angler — boot: one persistent canvas in a centred, scaled stage
-// (ResizeObserver), portrait rotate overlay with Play anyway, fixed-step
-// loop, sound hooks on phase changes, and the develop-web-game test hooks
-// (window.render_game_to_text / window.advanceTime) for scripted playtests.
+// Emberlake Angler v1.1 — boot and frame loop.
+// One persistent canvas inside an absolutely centred, container-scaled
+// stage (the canvas is never rebuilt, so clicks never flicker), portrait
+// rotate overlay with Play anyway, fixed-step simulation, sound hooks on
+// phase changes, localStorage progress, and the develop-web-game test
+// hooks (render_game_to_text / advanceTime) for scripted playtests.
 import { PHASE, VIEW } from './config.js?v=2';
 import { World } from './world.js?v=2';
 import { drawGame } from './render.js?v=2';
@@ -14,16 +16,16 @@ const seed = Number(params.get('seed') || 7);
 const world = new World(seed);
 const sound = new SoundBank();
 const ui = { buttons: [], hoverId: null, muted: sound.muted };
-// Progress persists across visits (coins/gear/collection/luck); staged
-// screenshot scenes and ?fresh=1 start clean. All storage is try/catch.
+
+// Progress (coins, gear, collection, luck) persists across visits.
+// Staged screenshot scenes and ?fresh=1 start clean; storage is guarded.
 const SAVE_KEY = 'emberlake-angler-v11';
 if (!params.get('shot') && !params.get('fresh')) {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (raw) world.restore(JSON.parse(raw));
-  } catch { /* storage unavailable: play session-only */ }
+  } catch { /* storage unavailable: session-only play */ }
 }
-let saveTick = 0;
 function saveProgress() {
   if (params.get('shot')) return;
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(world.serialize())); } catch { /* ignore */ }
@@ -40,13 +42,14 @@ let portraitDismissed = false;
 playAnyway.addEventListener('click', () => {
   portraitDismissed = true;
   rotateOverlay.hidden = true;
-  sound.ensure(); sound.startAmbience();
+  sound.ensure();
+  sound.startAmbience();
 });
 
-// Stage scaling: absolute centring + translate, scale from the container.
-// The canvas itself is never recreated, so actions never flicker.
+// Absolute centring + translate; scale comes from the container size.
 function fitStage() {
-  const w = window.innerWidth, h = window.innerHeight;
+  const w = window.innerWidth;
+  const h = window.innerHeight;
   const scale = Math.min(w / VIEW.width, h / VIEW.height);
   stage.style.transform = `translate(-50%, -50%) scale(${scale})`;
   const portrait = h > w * 1.08;
@@ -92,11 +95,16 @@ function soundHooks() {
 }
 
 const STEP = 1 / 60;
-let accumulator = 0, last = performance.now();
+let accumulator = 0;
+let last = performance.now();
+let saveTick = 0;
 function frame(now) {
   accumulator += Math.min(0.1, (now - last) / 1000);
   last = now;
-  while (accumulator >= STEP) { if (!shot) world.update(STEP); accumulator -= STEP; } // ?shot= freezes the staged moment
+  while (accumulator >= STEP) {
+    if (!shot) world.update(STEP); // ?shot= freezes the staged moment
+    accumulator -= STEP;
+  }
   if (++saveTick % 600 === 0) saveProgress();
   soundHooks();
   drawGame(ctx, world, ui);
@@ -105,7 +113,8 @@ function frame(now) {
 drawGame(ctx, world, ui);
 requestAnimationFrame(frame);
 
-// Test hooks (develop-web-game): deterministic stepping + text state.
+// Deterministic stepping + text state for scripted playtests. The hooked
+// fish stays hidden here too: only its shadow hint is reported.
 window.advanceTime = (ms) => {
   const steps = Math.max(1, Math.round(ms / (1000 / 60)));
   for (let i = 0; i < steps; i++) world.update(STEP);
@@ -114,19 +123,27 @@ window.advanceTime = (ms) => {
 };
 window.render_game_to_text = () => JSON.stringify({
   note: 'origin top-left, x right, y down, logical 1280x720, waterline y=292',
-  phase: world.phase, panel: world.panel, day: world.day,
-  coins: world.coins, castsLeft: world.castsLeft, spot: world.spot.name,
-  weather: world.weather.name, quest: world.quest.text,
-  questProgress: world.questProgress(), questTarget: world.quest.target,
-  creelCount: world.creel.length, dayValue: world.dayValue,
+  phase: world.phase,
+  panel: world.panel,
+  day: world.day,
+  coins: world.coins,
+  castsLeft: world.castsLeft,
+  spot: world.spot.name,
+  weather: world.weather.name,
+  quest: world.quest.text,
+  questProgress: world.questProgress(),
+  questTarget: world.quest.target,
+  creelCount: world.creel.length,
+  dayValue: world.dayValue,
   creel: world.creel.map((c) => ({ name: c.name, kg: c.kg, value: c.value, stars: c.stars })),
   gear: { rod: world.rod.name, line: world.lineGear.name, bait: world.bait.name },
   bobber: { x: Math.round(world.bobber.x), y: Math.round(world.bobber.y), inWater: world.bobber.inWater },
-  // hidden until landed: text state mirrors what the player may know
   fish: world.fish ? {
     shadowHint: world.shadowHint(),
-    x: Math.round(world.fish.x), y: Math.round(world.fish.y),
-    stamina: Math.round(world.fish.stamina * 100) / 100, surging: !!world.fish.surging,
+    x: Math.round(world.fish.x),
+    y: Math.round(world.fish.y),
+    stamina: Math.round(world.fish.stamina * 100) / 100,
+    surging: !!world.fish.surging,
   } : null,
   luck: Math.round(world.luck * 100) / 100,
   rareChance: Math.round(world.rareChance() * 100) / 100,
