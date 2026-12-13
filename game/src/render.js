@@ -386,6 +386,7 @@ function drawMap(ctx, w, ui) {
   ctx.quadraticCurveTo(470, 250, SPOTS[1].mapX, SPOTS[1].mapY + 40);
   ctx.quadraticCurveTo(810, 250, SPOTS[2].mapX, SPOTS[2].mapY + 40);
   ctx.stroke(); ctx.setLineDash([]);
+  drawPathFootprints(ctx, w);
   SPOTS.forEach((s, i) => {
     const here = i === w.spotIndex;
     // Mini composition card: the same big shapes as the real place —
@@ -522,6 +523,8 @@ function drawPlaceCard(ctx, w) {
   ctx.font = '900 44px "Trebuchet MS", Verdana, sans-serif';
   const tw = Math.max(ctx.measureText(card.name).width, 340) + 72;
   panel(ctx, 640 - tw / 2, 178, tw, 96, 16);
+  placeEmblem(ctx, w.spot.id, 640 - tw / 2 + 42, 226, w.time);
+  placeEmblem(ctx, w.spot.id, 640 + tw / 2 - 42, 226, w.time);
   text(ctx, card.name, 640, 214, 40, GOLD, 'center', 900);
   text(ctx, card.sub, 640, 250, 16, '#d8ecf6', 'center', 600);
   ctx.restore();
@@ -592,4 +595,124 @@ export function drawGame(ctx, w, ui) {
     ctx.fillStyle = `rgba(20,26,48,${w.screenFade * 0.55})`;
     ctx.fillRect(0, 0, VIEW.width, VIEW.height);
   }
+}
+
+// ---------- shore-path ornaments ----------
+// The map path is walked, not teleported: little footprints fade in
+// along the dashed route toward the place you are heading for, and
+// the arrival card carries a small emblem of the place itself.
+
+function footprint(ctx, x, y, angle, alpha, left) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.fillStyle = `rgba(255,225,161,${alpha})`;
+  const side = left ? -4.5 : 4.5;
+  ctx.beginPath();
+  ctx.ellipse(side, 0, 3.4, 6.2, 0, 0, 7);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(side, 7.5, 2.6, 3.2, 0, 0, 7);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawPathFootprints(ctx, w) {
+  // Sample the same two quadratic curves the dashed path uses, and
+  // light footprints in sequence from the current place outward.
+  const pts = [];
+  const seg = (a, c, b) => {
+    for (let i = 0; i <= 14; i++) {
+      const t = i / 14, u = 1 - t;
+      pts.push({
+        x: u * u * a.x + 2 * u * t * c.x + t * t * b.x,
+        y: u * u * a.y + 2 * u * t * c.y + t * t * b.y,
+      });
+    }
+  };
+  seg(
+    { x: SPOTS[0].mapX, y: SPOTS[0].mapY + 40 }, { x: 470, y: 250 },
+    { x: SPOTS[1].mapX, y: SPOTS[1].mapY + 40 },
+  );
+  seg(
+    { x: SPOTS[1].mapX, y: SPOTS[1].mapY + 40 }, { x: 810, y: 250 },
+    { x: SPOTS[2].mapX, y: SPOTS[2].mapY + 40 },
+  );
+  const here = w.spotIndex * 14;
+  pts.forEach((p, i) => {
+    if (i % 2 === 1) return;
+    const dist = Math.abs(i - here);
+    const pulse = 0.5 + 0.5 * Math.sin(w.time * 2.6 - dist * 0.85);
+    const alpha = 0.14 + pulse * Math.max(0, 0.62 - dist * 0.045);
+    const next = pts[Math.min(pts.length - 1, i + 1)];
+    const angle = Math.atan2(next.y - p.y, next.x - p.x) + Math.PI / 2;
+    footprint(ctx, p.x, p.y, angle, alpha, (i / 2) % 2 === 0);
+  });
+  // a soft lantern glow travelling the path, showing the way onward
+  const travel = (w.time * 0.07) % 1;
+  const idx = Math.min(pts.length - 2, Math.floor(travel * (pts.length - 1)));
+  const p = pts[idx];
+  const g = ctx.createRadialGradient(p.x, p.y, 2, p.x, p.y, 34);
+  g.addColorStop(0, 'rgba(255,205,110,0.5)');
+  g.addColorStop(1, 'rgba(255,205,110,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(p.x, p.y, 34, 0, 7); ctx.fill();
+  ctx.fillStyle = '#ffe1a1';
+  ctx.beginPath(); ctx.arc(p.x, p.y, 3.4, 0, 7); ctx.fill();
+}
+
+function placeEmblem(ctx, placeId, x, y, t) {
+  ctx.save();
+  ctx.translate(x, y);
+  if (placeId === 'shallows') {
+    // big low sun over three reed blades
+    ctx.fillStyle = '#ffb45e';
+    ctx.beginPath(); ctx.arc(0, 2, 13, Math.PI, 0); ctx.fill();
+    ctx.strokeStyle = '#7fd08c';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    for (let i = -1; i <= 1; i++) {
+      const sway = Math.sin(t * 1.6 + i * 1.8) * 2.4;
+      ctx.beginPath();
+      ctx.moveTo(i * 13, 14);
+      ctx.quadraticCurveTo(i * 13 + sway, 0, i * 13 + sway * 1.7, -14 - Math.abs(i) * -3);
+      ctx.stroke();
+    }
+  } else if (placeId === 'deep') {
+    // cliff notch with one ember flame
+    ctx.fillStyle = '#3a4a63';
+    ctx.beginPath();
+    ctx.moveTo(-18, 14); ctx.lineTo(2, -14); ctx.lineTo(18, -10); ctx.lineTo(18, 14);
+    ctx.closePath(); ctx.fill();
+    const flick = 1 + Math.sin(t * 7.3) * 0.16;
+    ctx.fillStyle = '#ff9a3c';
+    ctx.beginPath();
+    ctx.ellipse(9, 2, 4.6, 8.5 * flick, 0.12, 0, 7);
+    ctx.fill();
+    ctx.fillStyle = '#ffe1a1';
+    ctx.beginPath();
+    ctx.ellipse(9, 5, 2.3, 4.6 * flick, 0.1, 0, 7);
+    ctx.fill();
+  } else {
+    // round moon over the diagonal deck
+    ctx.fillStyle = '#f2ecd8';
+    ctx.beginPath(); ctx.arc(8, -8, 10, 0, 7); ctx.fill();
+    ctx.fillStyle = 'rgba(180,186,214,0.8)';
+    ctx.beginPath(); ctx.arc(5, -11, 2.4, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(12, -5, 1.8, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#c9a86a';
+    ctx.lineWidth = 3.4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-19, 13); ctx.lineTo(15, 3);
+    ctx.stroke();
+    ctx.lineWidth = 2.6;
+    for (const px of [-12, 0, 12]) {
+      ctx.beginPath();
+      ctx.moveTo(px, 11 - (px + 12) * 0.29);
+      ctx.lineTo(px, 17);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
 }
