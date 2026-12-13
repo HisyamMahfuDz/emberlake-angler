@@ -4,6 +4,7 @@
 // shop/log panels, catch card and day summary. One persistent canvas;
 // layers are never rebuilt per action, fades run only on screen change.
 import { BAITS, LINES, PHASE, RODS, SPECIES, SPOTS, VERSION, VIEW, clamp, easeOutBack, easeOutCubic, lerp } from './config.js?v=2';
+import { collectionLine, journalLine, placeNote, speciesNote } from './journal.js?v=2';
 
 // v1.1: place palettes cross-fade while walking; underwater fish are
 // silhouettes until the reveal; a path map replaces the old spot tabs.
@@ -681,7 +682,8 @@ function drawCaught(ctx, w, ui) {
   drawFish(ctx, c.species, 0, -22, 1.45, 1, w.time * 7);
   text(ctx, c.name, 0, 96, 30, INK, 'center', 900);
   stars(ctx, c.stars, 0, 124, 19, 'center');
-  text(ctx, `${c.kg.toFixed(2)} kg · worth ${c.value} coins · catch #${c.count} today`, 0, 150, 17.5, '#ffe1a1', 'center', 700);
+  text(ctx, `${c.kg.toFixed(2)} kg · worth ${c.value} coins · catch #${c.count} today`, 0, 144, 17.5, '#ffe1a1', 'center', 700);
+  text(ctx, `📓 ${speciesNote(c.speciesId)}`, 0, 160, 14.5, '#bcd6e4', 'center', 600);
   ctx.restore();
   button(ctx, ui, 'continue', 530, 540, 220, 52, w.castsLeft > 1 ? 'Cast again →' : 'See the day →', { primary: true, size: 19 });
 }
@@ -728,7 +730,7 @@ function drawShopLog(ctx, w, ui) {
   } else {
     // Collection: landed species in colour, the rest silhouettes + ???
     const pct = Math.round(w.collection.size / SPECIES.length * 100);
-    text(ctx, `Collection ${w.collection.size}/${SPECIES.length} · ${pct}% — who is still hiding?`, 640, 186, 17, '#ffe1a1', 'center', 800);
+    text(ctx, `Collection ${w.collection.size}/${SPECIES.length} · ${pct}% — ${collectionLine(w.collection.size, SPECIES.length)}`, 640, 186, 16, '#ffe1a1', 'center', 800);
     SPECIES.forEach((sp, i) => {
       const col = Math.floor(i / 6), row = i % 6;
       const x = 232 + col * 288, y = 214 + row * 56;
@@ -747,8 +749,9 @@ function drawShopLog(ctx, w, ui) {
     });
     const total = w.log.reduce((s, c) => s + c.value, 0);
     const last = w.log[w.log.length - 1];
-    text(ctx, `All-time: ${w.log.length} landed · ${total} coins earned · best ${w.bestKg.toFixed(2)} kg${last ? ` · last: ${last.name} ${last.kg.toFixed(2)} kg` : ''}`,
-      640, 556, 16.5, '#ffe1a1', 'center', 800);
+    text(ctx, `All-time: ${w.log.length} landed · ${total} coins earned · best ${w.bestKg.toFixed(2)} kg`,
+      640, 548, 16.5, '#ffe1a1', 'center', 800);
+    text(ctx, `📓 ${journalLine(last)}`, 640, 572, 15, '#bcd6e4', 'center', 600);
   }
   button(ctx, ui, 'close-panel', 560, 578, 160, 46, 'Back to lake', { primary: true, size: 17 });
 }
@@ -781,7 +784,8 @@ function drawDayEnd(ctx, w, ui) {
 function drawMap(ctx, w, ui) {
   panel(ctx, 140, 84, 1000, 552, 20);
   text(ctx, '🗺 The lake path — where to fish?', 640, 128, 30, GOLD, 'center', 900);
-  text(ctx, 'Every place holds common, mid and rare fish in the same fair split. Luck decides what bites.', 640, 162, 16.5, '#d8ecf6', 'center', 600);
+  text(ctx, 'Every place holds common, mid and rare fish in the same fair split. Luck decides what bites.', 640, 158, 16.5, '#d8ecf6', 'center', 600);
+  text(ctx, `📓 ${placeNote(w.spot.id, w.day)}`, 640, 184, 15, '#ffe1a1', 'center', 600);
   // winding shore path
   ctx.strokeStyle = 'rgba(255,225,161,0.75)'; ctx.lineWidth = 5; ctx.setLineDash([14, 12]); ctx.lineCap = 'round';
   ctx.beginPath();
