@@ -812,6 +812,151 @@ function drawMap(ctx, w, ui) {
   button(ctx, ui, 'close-panel', 560, 578, 160, 46, 'Stay here', { size: 17 });
 }
 
+// Shore life that belongs to each place: frogs and dragonflies in the
+// warm shallows, ember braziers along the cold channel, a lantern string
+// over the moonlit pier. Drawn from the clock, so it breathes.
+function drawShoreLife(ctx, w, pal) {
+  const t = w.time;
+  const wy = VIEW.waterY;
+  if (pal.reeds) {
+    // dragonflies stitching over the reed tops
+    for (let i = 0; i < 5; i++) {
+      const x = 600 + ((i * 167 + t * (26 + i * 7)) % 620);
+      const y = wy - 64 + Math.sin(t * 2.6 + i * 2.1) * 18;
+      const flap = Math.sin(t * 40 + i) * 0.7;
+      ctx.strokeStyle = 'rgba(220,245,255,0.85)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(x, y); ctx.lineTo(x - 13, y - 6 - flap * 5);
+      ctx.moveTo(x, y); ctx.lineTo(x + 13, y - 6 + flap * 5);
+      ctx.stroke();
+      ctx.fillStyle = i % 2 ? '#3f9db8' : '#e07a4e';
+      ctx.beginPath(); ctx.ellipse(x, y, 9, 2.6, 0, 0, 7); ctx.fill();
+    }
+    // frogs on the lily pads, throats puffing
+    for (const [fx, ph] of [[392, 0], [1085, 2.2]]) {
+      const bob = Math.sin(t * 1.8 + fx) * 2;
+      const puff = 0.5 + 0.5 * Math.sin(t * 2.4 + ph);
+      ctx.fillStyle = '#4d9e57';
+      ctx.beginPath(); ctx.ellipse(fx, wy - 2 + bob, 13, 8, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = '#cfe8b8';
+      ctx.beginPath(); ctx.ellipse(fx + 8, wy + 1 + bob, 5 + puff * 3.4, 4 + puff * 2.4, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = '#173d24';
+      ctx.beginPath(); ctx.arc(fx + 5, wy - 9 + bob, 2.4, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.arc(fx - 3, wy - 9 + bob, 2.4, 0, 7); ctx.fill();
+    }
+  }
+  if (pal.embers) {
+    // braziers marking the old channel, sparks climbing
+    for (const bx of [560, 820, 1080]) {
+      ctx.fillStyle = '#2c2018';
+      ctx.fillRect(bx - 3, wy - 44, 6, 34);
+      ctx.beginPath();
+      ctx.moveTo(bx - 17, wy - 44); ctx.lineTo(bx + 17, wy - 44);
+      ctx.lineTo(bx + 10, wy - 30); ctx.lineTo(bx - 10, wy - 30);
+      ctx.closePath(); ctx.fill();
+      const flick = 0.8 + Math.sin(t * 13 + bx) * 0.14 + Math.sin(t * 29 + bx * 2) * 0.08;
+      const glow = ctx.createRadialGradient(bx, wy - 52, 2, bx, wy - 52, 54);
+      glow.addColorStop(0, `rgba(255,190,110,${0.8 * flick})`);
+      glow.addColorStop(1, 'rgba(255,140,70,0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(bx - 56, wy - 108, 112, 112);
+      ctx.fillStyle = '#ffb45e';
+      ctx.beginPath();
+      ctx.ellipse(bx, wy - 50, 8 * flick, 13 * flick, Math.sin(t * 9 + bx) * 0.16, 0, 7);
+      ctx.fill();
+      ctx.fillStyle = '#fff0c4';
+      ctx.beginPath(); ctx.ellipse(bx, wy - 46, 4, 7 * flick, 0, 0, 7); ctx.fill();
+      for (let s = 0; s < 6; s++) {
+        const rise = (t * (18 + s * 5) + s * 37 + bx) % 74;
+        ctx.globalAlpha = 1 - rise / 74;
+        ctx.fillStyle = '#ffd98c';
+        ctx.beginPath();
+        ctx.arc(bx + Math.sin(t * 3 + s * 2.4) * 9, wy - 56 - rise, 1.8, 0, 7);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
+  if (pal.moon) {
+    // lantern string sagging between two pier posts
+    const x0 = 600, x1 = 1180, yTop = wy - 148;
+    ctx.strokeStyle = 'rgba(20,18,40,0.9)';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(x0, yTop);
+    ctx.quadraticCurveTo((x0 + x1) / 2, yTop + 74, x1, yTop);
+    ctx.stroke();
+    ctx.fillStyle = '#241f3d';
+    ctx.fillRect(x0 - 4, yTop, 8, 148);
+    ctx.fillRect(x1 - 4, yTop, 8, 148);
+    for (let i = 0; i < 9; i++) {
+      const f = (i + 0.5) / 9;
+      const lx = lerp(x0, x1, f);
+      const ly = yTop + 2 * f * (1 - f) * 74 + 16 + Math.sin(t * 1.7 + i * 1.3) * 2.4;
+      const glow = ctx.createRadialGradient(lx, ly, 1, lx, ly, 30);
+      glow.addColorStop(0, 'rgba(255,220,150,0.75)');
+      glow.addColorStop(1, 'rgba(255,200,120,0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(lx - 32, ly - 32, 64, 64);
+      ctx.fillStyle = i % 2 ? '#f2a65a' : '#f6d8a8';
+      ctx.beginPath(); ctx.ellipse(lx, ly, 8.5, 11, 0, 0, 7); ctx.fill();
+      ctx.strokeStyle = 'rgba(90,50,20,0.65)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.ellipse(lx, ly, 4.5, 11, 0, 0, 7); ctx.stroke();
+      ctx.fillStyle = '#3a2a20';
+      ctx.fillRect(lx - 4, ly - 14, 8, 3.4);
+    }
+    // moon glitter path on the water under the pier
+    for (let i = 0; i < 20; i++) {
+      const y = wy + 14 + i * 17;
+      const spread = 14 + i * 4.4;
+      const x = 952 + Math.sin(t * 1.3 + i * 1.9) * (8 + i * 1.3);
+      ctx.fillStyle = `rgba(240,238,255,${0.3 - i * 0.012})`;
+      ctx.fillRect(x - spread / 2, y, spread * (0.45 + 0.55 * Math.abs(Math.sin(i * 2.7 + t * 0.8))), 2.6);
+    }
+  }
+  // travelling: footprints along the shore + a swinging lantern
+  if (w.phase === PHASE.TRAVEL && w.travel) {
+    const f = clamp(w.travel.t / w.travel.dur, 0, 1);
+    for (let i = 0; i < 14; i++) {
+      const ff = i / 14;
+      if (ff > f) break;
+      const x = 330 + ff * 620;
+      const y = wy - 8 + Math.sin(ff * Math.PI * 2.2) * 7 + (i % 2 ? 5 : -5);
+      ctx.globalAlpha = 0.25 + ff * 0.5;
+      ctx.fillStyle = '#ffe1a1';
+      ctx.beginPath(); ctx.ellipse(x, y, 6.5, 3.2, 0.35, 0, 7); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    const wx = 330 + f * 620;
+    const wyy = wy - 10 + Math.sin(f * Math.PI * 2.2) * 7;
+    const step = Math.sin(t * 11) * 7;
+    ctx.strokeStyle = '#33465e';
+    ctx.lineWidth = 8;
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(wx, wyy - 40); ctx.lineTo(wx + step, wyy - 2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(wx, wyy - 40); ctx.lineTo(wx - step, wyy - 2); ctx.stroke();
+    ctx.fillStyle = '#d9903a';
+    rr(ctx, wx - 13, wyy - 82, 27, 44, 10); ctx.fill();
+    ctx.fillStyle = '#e8b08a';
+    ctx.beginPath(); ctx.arc(wx + 2, wyy - 96, 12, 0, 7); ctx.fill();
+    ctx.fillStyle = '#b5563c';
+    ctx.beginPath(); ctx.ellipse(wx + 2, wyy - 105, 19, 5, -0.06, 0, 7); ctx.fill();
+    const swing = Math.sin(t * 5.5) * 0.35;
+    const lx = wx + 30 + swing * 22, ly = wyy - 52 + Math.abs(Math.cos(t * 5.5)) * 6;
+    const glow = ctx.createRadialGradient(lx, ly, 1, lx, ly, 44);
+    glow.addColorStop(0, 'rgba(255,214,140,0.85)');
+    glow.addColorStop(1, 'rgba(255,180,90,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(lx - 46, ly - 46, 92, 92);
+    ctx.fillStyle = '#2c2018';
+    rr(ctx, lx - 7, ly - 10, 14, 20, 3); ctx.fill();
+    ctx.fillStyle = '#ffd98c';
+    rr(ctx, lx - 4, ly - 7, 8, 14, 2); ctx.fill();
+  }
+}
+
 export function drawGame(ctx, w, ui) {
   ui.buttons = [];
   const pal = paletteAt(w);
@@ -833,6 +978,7 @@ export function drawGame(ctx, w, ui) {
     drawSilhouette(ctx, s.x, s.y, s.scale, s.dir, s.ph, depthFade);
   }
   const tip = drawDockAndAngler(ctx, w);
+  drawShoreLife(ctx, w, pal);
   drawLineAndBobber(ctx, w, tip);
   if (w.phase === PHASE.FIGHT && w.fish) {
     const f = w.fish;
