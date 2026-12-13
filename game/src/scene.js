@@ -812,6 +812,7 @@ export function drawPlace(ctx, w, spot, opts = {}) {
   }
   drawMotes(ctx, w, spot);
   drawForeground(ctx, w, spot);
+  drawForegroundLayer(ctx, w, spot);
   return tip;
 }
 
@@ -1030,4 +1031,187 @@ function drawPlaceDetail(ctx, w, spot) {
   if (spot.id === 'shallows') shallowsDetail(ctx, w, spot);
   else if (spot.id === 'deep') deepDetail(ctx, w, spot);
   else pierDetail(ctx, w, spot);
+}
+
+// ---------- foreground silhouettes ----------
+// The nearest layer: dark shapes at the very front of the frame that
+// give each place its depth. Shallows gets a swaying reed curtain,
+// the deep gets wet foreground boulders, the pier gets its rail and
+// posts passing close to the camera. All three are drawn last, over
+// the angler, so the eye reads three distinct depths of field.
+
+function reedBlade(ctx, x, baseY, h, lean, t, seed, dark) {
+  const sway = Math.sin(t * 1.15 + seed * 2.1) * 9;
+  ctx.strokeStyle = dark ? 'rgba(18,52,34,0.96)' : 'rgba(30,86,48,0.92)';
+  ctx.lineWidth = dark ? 7 : 5;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x, baseY);
+  ctx.quadraticCurveTo(
+    x + lean * 0.4 + sway * 0.4, baseY - h * 0.55,
+    x + lean + sway, baseY - h,
+  );
+  ctx.stroke();
+  if (seed % 4 === 0) {
+    // cattail head nodding at the tip
+    const hx = x + lean + sway, hy = baseY - h;
+    ctx.fillStyle = 'rgba(96,58,30,0.95)';
+    ctx.beginPath();
+    ctx.ellipse(hx, hy + 14, 5.5, 17, lean * 0.004, 0, 7);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(150,116,66,0.9)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(hx, hy - 4); ctx.lineTo(hx + sway * 0.2, hy - 20);
+    ctx.stroke();
+  }
+}
+
+function shallowsForeground(ctx, w) {
+  const t = w.time;
+  // left curtain, tallest at the frame edge, thinning toward the bank
+  for (let i = 0; i < 9; i++) {
+    const x = 6 + i * 26;
+    const h = 300 - i * 17 + (i % 3) * 22;
+    reedBlade(ctx, x, H + 6, h, 26 - i * 3, t, i, i % 2 === 0);
+  }
+  // right curtain answering it, a little lower so the sun stays clear
+  for (let i = 0; i < 8; i++) {
+    const x = W - 8 - i * 27;
+    const h = 238 - i * 15 + (i % 3) * 18;
+    reedBlade(ctx, x, H + 6, h, -24 + i * 3, t, i + 20, i % 2 === 1);
+  }
+  // seed heads drifting off the reeds on the warm wind
+  ctx.fillStyle = 'rgba(255,240,205,0.85)';
+  for (let i = 0; i < 12; i++) {
+    const cycle = (t * 0.05 + i * 0.083) % 1;
+    const x = 60 + cycle * 1050;
+    const y = 470 + Math.sin(t * 1.3 + i * 2.4) * 26 - cycle * 90;
+    ctx.globalAlpha = Math.sin(cycle * Math.PI) * 0.8;
+    ctx.beginPath(); ctx.arc(x, y, 2.1, 0, 7); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,240,205,0.5)';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 7, y + 5); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function boulder(ctx, cx, baseY, r, seed) {
+  // wet rock: dark mass, one firelit rim, a pale waterline shine
+  ctx.fillStyle = 'rgba(13,22,36,0.97)';
+  ctx.beginPath();
+  ctx.moveTo(cx - r, baseY);
+  ctx.quadraticCurveTo(cx - r * 0.92, baseY - r * 0.72, cx - r * 0.34, baseY - r * 0.94);
+  ctx.quadraticCurveTo(cx + r * 0.3, baseY - r * 1.08, cx + r * 0.78, baseY - r * 0.62);
+  ctx.quadraticCurveTo(cx + r * 1.02, baseY - r * 0.3, cx + r, baseY);
+  ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,170,95,0.34)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(cx + r * 0.3, baseY - r * 1.02);
+  ctx.quadraticCurveTo(cx + r * 0.78, baseY - r * 0.62, cx + r * 0.98, baseY - r * 0.28);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(170,205,226,0.4)';
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.ellipse(cx, baseY - 3, r * 0.94, r * 0.13, 0, 0.15, Math.PI - 0.15);
+  ctx.stroke();
+  if (seed % 2 === 0) {
+    // a cap of dark pine needles settled on top
+    ctx.fillStyle = 'rgba(16,42,36,0.9)';
+    ctx.beginPath();
+    ctx.ellipse(cx - r * 0.12, baseY - r * 0.96, r * 0.42, r * 0.13, -0.08, 0, 7);
+    ctx.fill();
+  }
+}
+
+function deepForeground(ctx, w) {
+  const t = w.time;
+  boulder(ctx, 66, H + 14, 132, 0);
+  boulder(ctx, 196, H + 20, 88, 1);
+  boulder(ctx, W - 40, H + 16, 112, 2);
+  // foam worrying at the rocks, breathing in and out
+  ctx.strokeStyle = 'rgba(205,232,244,0.55)';
+  ctx.lineWidth = 2.6;
+  ctx.lineCap = 'round';
+  const foamAt = [[66, 118], [196, 80], [W - 40, 102]];
+  foamAt.forEach(([cx, r], i) => {
+    const breathe = 1 + Math.sin(t * 0.9 + i * 2.2) * 0.07;
+    ctx.globalAlpha = 0.4 + 0.3 * Math.sin(t * 0.9 + i * 2.2);
+    ctx.beginPath();
+    ctx.ellipse(cx, H - 6, r * breathe, 13 * breathe, 0, Math.PI * 1.08, Math.PI * 1.92);
+    ctx.stroke();
+  });
+  ctx.globalAlpha = 1;
+  // pine branch intruding from the top-left, needles against the slit sky
+  ctx.strokeStyle = 'rgba(10,24,30,0.97)';
+  ctx.lineWidth = 9;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-8, 66);
+  ctx.quadraticCurveTo(120, 92, 238, 74);
+  ctx.stroke();
+  for (let i = 0; i < 11; i++) {
+    const x = 18 + i * 21;
+    const y = 74 + Math.sin(i * 0.7) * 9;
+    const drop = 30 + (i % 4) * 9 + Math.sin(t * 1.4 + i) * 2;
+    ctx.lineWidth = 4.6;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.quadraticCurveTo(x + 7, y + drop * 0.6, x + 3, y + drop);
+    ctx.stroke();
+  }
+}
+
+function pierForeground(ctx, w) {
+  const t = w.time;
+  // the near rail: two posts and a handrail crossing the bottom frame
+  ctx.fillStyle = 'rgba(22,18,44,0.96)';
+  ctx.fillRect(-6, H - 74, W + 12, 13);
+  ctx.fillRect(-6, H - 34, W + 12, 9);
+  for (let i = 0; i < 7; i++) {
+    const x = 58 + i * 196;
+    ctx.fillRect(x, H - 108, 17, 112);
+    ctx.beginPath();
+    ctx.ellipse(x + 8.5, H - 108, 13, 6, 0, 0, 7);
+    ctx.fill();
+  }
+  // moonlight catching the top edge of the rail
+  ctx.fillStyle = 'rgba(216,224,250,0.4)';
+  ctx.fillRect(-6, H - 76, W + 12, 2.6);
+  // a mooring rope sagging between two posts, swaying almost not at all
+  const sway = Math.sin(t * 0.7) * 2.4;
+  ctx.strokeStyle = 'rgba(30,26,56,0.95)';
+  ctx.lineWidth = 5;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(254, H - 96);
+  ctx.quadraticCurveTo(352, H - 58 + sway, 450, H - 96);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(190,180,220,0.35)';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(254, H - 99);
+  ctx.quadraticCurveTo(352, H - 61 + sway, 450, H - 99);
+  ctx.stroke();
+  // gull asleep on the nearest post, head tucked, breathing slowly
+  const gx = 1046, gy = H - 108;
+  const breathe = Math.sin(t * 1.1) * 1.1;
+  ctx.fillStyle = 'rgba(26,24,52,0.97)';
+  ctx.beginPath();
+  ctx.ellipse(gx, gy - 13 + breathe * 0.3, 21, 12.5 + breathe * 0.4, -0.12, 0, 7);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(gx + 15, gy - 19 + breathe * 0.3, 8, 0, 7);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(216,224,250,0.55)';
+  ctx.beginPath();
+  ctx.ellipse(gx - 3, gy - 17 + breathe * 0.3, 12, 5.4, -0.3, 0, 7);
+  ctx.fill();
+}
+
+function drawForegroundLayer(ctx, w, spot) {
+  if (spot.id === 'shallows') shallowsForeground(ctx, w);
+  else if (spot.id === 'deep') deepForeground(ctx, w);
+  else pierForeground(ctx, w);
 }

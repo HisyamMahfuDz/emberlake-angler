@@ -32,3 +32,9 @@ try {
   console.error(`main.ts: no dossier.json written: ${err.message}`);
   process.exitCode = 1;
 }
+
+// Emberlake Angler v1.2 — one lake, three hours: Reed Shallows under a
+// big low sun, Ember Deep on its cliff ledge, Moonlit Pier on its long
+// diagonal deck, joined by a lantern-iris walk along the shore path.
+export const EMBERLAKE_VERSION = 'v1.2';
+export const EMBERLAKE_PLACES = ['Reed Shallows', 'Ember Deep', 'Moonlit Pier'] as const;
