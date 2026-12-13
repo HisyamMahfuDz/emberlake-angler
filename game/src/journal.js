@@ -100,6 +100,24 @@ export function luckWord(luck) {
   return 'fresh water, fresh luck';
 }
 
+// A short blessing for the first cast of the day, by place.
+export function firstCastLine(placeId) {
+  switch (placeId) {
+    case 'shallows': return 'First cast among the reeds. The frogs approve.';
+    case 'deep': return 'First cast into the channel. The braziers watch.';
+    case 'pier': return 'First cast under the lanterns. The moon approves.';
+    default: return 'First cast of the day. The lake is listening.';
+  }
+}
+
+// What the shadow might be, in journal words, before the reveal.
+export function shadowLine(kg, fightStyle) {
+  const size = kg < 0.9 ? 'a small shadow' : kg < 3 ? 'a middling shadow' : 'a great shadow';
+  const move = fightStyle === 'dart' ? 'darting'
+    : fightStyle === 'heavy' ? 'pulling like a stone' : 'turning, always turning';
+  return `${size}, ${move} — the journal holds its breath.`;
+}
+
 // Collection summary sentence for the log header.
 export function collectionLine(known, total) {
   if (known === 0) return 'No species landed yet — every shadow is a question.';

@@ -4,7 +4,7 @@
 // shop/log panels, catch card and day summary. One persistent canvas;
 // layers are never rebuilt per action, fades run only on screen change.
 import { BAITS, LINES, PHASE, RODS, SPECIES, SPOTS, VERSION, VIEW, clamp, easeOutBack, easeOutCubic, lerp } from './config.js?v=2';
-import { collectionLine, dayJournal, journalLine, luckWord, placeNote, speciesNote, weatherNote } from './journal.js?v=2';
+import { collectionLine, dayJournal, firstCastLine, journalLine, luckWord, placeNote, shadowLine, speciesNote, weatherNote } from './journal.js?v=2';
 
 // v1.1: place palettes cross-fade while walking; underwater fish are
 // silhouettes until the reveal; a path map replaces the old spot tabs.
@@ -787,7 +787,7 @@ function drawMap(ctx, w, ui) {
   panel(ctx, 140, 84, 1000, 552, 20);
   text(ctx, '🗺 The lake path — where to fish?', 640, 128, 30, GOLD, 'center', 900);
   text(ctx, 'Every place holds common, mid and rare fish in the same fair split. Luck decides what bites.', 640, 158, 16.5, '#d8ecf6', 'center', 600);
-  text(ctx, `📓 ${placeNote(w.spot.id, w.day)}`, 640, 184, 15, '#ffe1a1', 'center', 600);
+  text(ctx, `📓 ${placeNote(w.spot.id, w.day)} ${weatherNote(w.weather.id)}`, 640, 184, 14.5, '#ffe1a1', 'center', 600);
   // winding shore path
   ctx.strokeStyle = 'rgba(255,225,161,0.75)'; ctx.lineWidth = 5; ctx.setLineDash([14, 12]); ctx.lineCap = 'round';
   ctx.beginPath();
