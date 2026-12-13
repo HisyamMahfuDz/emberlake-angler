@@ -802,6 +802,7 @@ export function drawPlace(ctx, w, spot, opts = {}) {
       drawSilhouette(ctx, s.x, s.y, s.scale, s.dir, s.ph, depthFade, style);
     }
   }
+  drawPlaceDetail(ctx, w, spot);
   let tip = null;
   if (opts.walker) {
     drawWalker(ctx, w, opts.walker.x, opts.walker.groundY, opts.walker.dir || 1);
@@ -831,4 +832,202 @@ export function drawIris(ctx, cx, cy, radius) {
     ctx.beginPath(); ctx.arc(cx, cy, radius, 0, Math.PI * 2); ctx.stroke();
   }
   ctx.restore();
+}
+
+// ---------- living detail layer ----------
+// Small animated touches that belong to one place only. Drawn per
+// frame over the cached static layer; every position is derived from
+// the place's scene frame so nothing drifts into another place's water.
+
+function lilyPad(ctx, x, y, r, t, seed) {
+  const bob = Math.sin(t * 1.1 + seed * 2.7) * 1.6;
+  ctx.fillStyle = 'rgba(46,110,64,0.92)';
+  ctx.beginPath();
+  ctx.ellipse(x, y + bob, r, r * 0.34, 0, 0.35, Math.PI * 2 - 0.35);
+  ctx.lineTo(x, y + bob);
+  ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = 'rgba(120,190,120,0.55)';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.ellipse(x, y + bob, r * 0.72, r * 0.23, 0, 0.5, Math.PI * 1.7);
+  ctx.stroke();
+  if (seed % 3 === 0) {
+    // one pale flower per third pad, petals opening with the light
+    const fx = x + r * 0.3, fy = y + bob - 4;
+    ctx.fillStyle = '#ffd9e8';
+    for (let p = 0; p < 5; p++) {
+      const a = -Math.PI / 2 + (p - 2) * 0.55;
+      ctx.beginPath();
+      ctx.ellipse(fx + Math.cos(a) * 5, fy + Math.sin(a) * 3.4, 5.4, 3.2, a, 0, 7);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#ffc95c';
+    ctx.beginPath(); ctx.arc(fx, fy, 2.6, 0, 7); ctx.fill();
+  }
+}
+
+function weedStrand(ctx, x, baseY, h, t, seed) {
+  const sway = Math.sin(t * 0.9 + seed * 1.9) * 7;
+  ctx.strokeStyle = 'rgba(34,96,58,0.75)';
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x, baseY);
+  ctx.quadraticCurveTo(x + sway * 0.4, baseY - h * 0.55, x + sway, baseY - h);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(70,150,84,0.6)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(x + 5, baseY);
+  ctx.quadraticCurveTo(x + 5 - sway * 0.3, baseY - h * 0.5, x + 5 - sway * 0.7, baseY - h * 0.82);
+  ctx.stroke();
+}
+
+function shallowsDetail(ctx, w, spot) {
+  const sc = spot.scene, t = w.time;
+  // lily pads drifting in the bright water, clear of the cast lane
+  const pads = [[430, 512, 34], [560, 586, 44], [760, 540, 30], [980, 606, 48], [1140, 528, 36], [660, 656, 52]];
+  pads.forEach(([x, y, r], i) => lilyPad(ctx, x, y, r, t, i + 1));
+  // weed beds the fish shadows slide through
+  for (let i = 0; i < 12; i++) {
+    const x = 390 + i * 74 + (i % 3) * 13;
+    weedStrand(ctx, x, 712, 120 + (i % 4) * 34, t, i);
+  }
+  // sun glitter: short warm dashes under the big sun
+  ctx.strokeStyle = 'rgba(255,214,140,0.5)';
+  ctx.lineWidth = 2.4;
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 16; i++) {
+    const y = sc.horizon + 16 + i * 15;
+    const spread = 26 + i * 9;
+    const x = sc.sun.x + Math.sin(t * 1.7 + i * 2.3) * spread * 0.4;
+    const len = 14 + (i % 4) * 7;
+    ctx.globalAlpha = 0.5 - i * 0.022;
+    ctx.beginPath(); ctx.moveTo(x - len / 2, y); ctx.lineTo(x + len / 2, y); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function mistBand(ctx, y, t, seed, alpha) {
+  // a slow sheet of surface mist, edges feathered by overlapping discs
+  for (let i = 0; i < 7; i++) {
+    const x = ((i * 210 + seed * 130 + t * (6 + seed * 2)) % 1500) - 110;
+    const g = ctx.createRadialGradient(x, y, 4, x, y, 150);
+    g.addColorStop(0, `rgba(190,214,228,${alpha})`);
+    g.addColorStop(1, 'rgba(190,214,228,0)');
+    ctx.fillStyle = g;
+    ctx.save();
+    ctx.translate(x, y); ctx.scale(1, 0.16); ctx.translate(-x, -y);
+    ctx.beginPath(); ctx.arc(x, y, 150, 0, 7); ctx.fill();
+    ctx.restore();
+  }
+}
+
+function deepDetail(ctx, w, spot) {
+  const sc = spot.scene, t = w.time;
+  // mist crawling over the black water, two sheets at two speeds
+  mistBand(ctx, sc.horizon + 26, t, 1, 0.13);
+  mistBand(ctx, sc.horizon + 96, t, 3, 0.09);
+  // ember reflections: the brazier's light broken on the surface
+  const bx = sc.anglerX - 76;
+  for (let i = 0; i < 14; i++) {
+    const y = sc.horizon + 14 + i * 17;
+    const flick = 0.55 + 0.45 * Math.sin(t * 6.3 + i * 1.7);
+    const x = bx - 30 - i * 7 + Math.sin(t * 2.1 + i) * 9;
+    const len = 10 + (i % 3) * 8;
+    ctx.strokeStyle = `rgba(255,${150 + (i % 3) * 22},70,${0.34 * flick})`;
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(x - len / 2, y); ctx.lineTo(x + len / 2, y); ctx.stroke();
+  }
+  // strata cracks down the cliff face, catching a little firelight
+  ctx.strokeStyle = 'rgba(255,180,110,0.16)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 6; i++) {
+    const x = 1010 + i * 44;
+    ctx.beginPath();
+    ctx.moveTo(x, sc.groundY + 30 + (i % 3) * 26);
+    ctx.lineTo(x + 14, sc.groundY + 130 + (i % 2) * 40);
+    ctx.lineTo(x + 4, sc.groundY + 250 + (i % 3) * 30);
+    ctx.stroke();
+  }
+  // cold drips falling from the ledge into the deep
+  ctx.fillStyle = 'rgba(200,228,242,0.75)';
+  for (let i = 0; i < 4; i++) {
+    const cycle = (t * 0.55 + i * 0.27) % 1;
+    const x = 952 + i * 26;
+    const y = sc.groundY + 12 + cycle * cycle * 190;
+    ctx.globalAlpha = 1 - cycle * 0.7;
+    ctx.beginPath(); ctx.ellipse(x, y, 1.8, 3.6, 0, 0, 7); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function distantBoat(ctx, x, y, t) {
+  const bob = Math.sin(t * 0.8) * 2.2;
+  const tilt = Math.sin(t * 0.62) * 0.02;
+  ctx.save();
+  ctx.translate(x, y + bob); ctx.rotate(tilt);
+  ctx.fillStyle = 'rgba(24,22,54,0.92)';
+  ctx.beginPath();
+  ctx.moveTo(-46, 0); ctx.lineTo(46, 0); ctx.lineTo(32, 13); ctx.lineTo(-30, 13);
+  ctx.closePath(); ctx.fill();
+  ctx.fillRect(-2, -44, 3.4, 44);
+  ctx.beginPath();
+  ctx.moveTo(2, -42); ctx.lineTo(2, -4); ctx.lineTo(30, -4);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(216,220,242,0.5)';
+  ctx.fill();
+  // its own little lantern, doubled in the mirror water
+  const flick = 0.7 + 0.3 * Math.sin(t * 5.1);
+  ctx.fillStyle = `rgba(255,201,92,${0.9 * flick})`;
+  ctx.beginPath(); ctx.arc(-34, -12, 3.2, 0, 7); ctx.fill();
+  ctx.fillStyle = `rgba(255,201,92,${0.3 * flick})`;
+  ctx.beginPath(); ctx.ellipse(-34, 22, 3, 9, 0, 0, 7); ctx.fill();
+  ctx.restore();
+}
+
+function pierDetail(ctx, w, spot) {
+  const sc = spot.scene, t = w.time;
+  distantBoat(ctx, 300, sc.horizon - 6, t);
+  // moon glitter: a shimmering column under the moon, widening down
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 22; i++) {
+    const y = sc.horizon + 12 + i * 14;
+    const spread = 12 + i * 5.2;
+    const x = sc.sun.x + Math.sin(t * 1.9 + i * 2.6) * spread * 0.45;
+    const len = 12 + (i % 5) * 6 + i * 0.7;
+    ctx.strokeStyle = `rgba(232,238,255,${0.42 - i * 0.014})`;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath(); ctx.moveTo(x - len / 2, y); ctx.lineTo(x + len / 2, y); ctx.stroke();
+  }
+  // lantern reflections trembling under the string lights
+  for (let i = 0; i < 6; i++) {
+    const lx = 210 + i * 74;
+    const flick = 0.6 + 0.4 * Math.sin(t * 4.4 + i * 1.9);
+    ctx.strokeStyle = `rgba(255,201,110,${0.3 * flick})`;
+    ctx.lineWidth = 3;
+    for (let j = 0; j < 4; j++) {
+      const y = sc.horizon + 44 + j * 26 + i * 3;
+      const len = 16 - j * 3;
+      const x = lx + Math.sin(t * 2.3 + i + j) * 4;
+      ctx.beginPath(); ctx.moveTo(x - len / 2, y); ctx.lineTo(x + len / 2, y); ctx.stroke();
+    }
+  }
+  // stars doubled in the mirror-calm water, faint and still
+  ctx.fillStyle = 'rgba(230,236,255,0.5)';
+  for (let i = 0; i < 26; i++) {
+    const x = 90 + ((i * 173) % 1120);
+    const y = sc.horizon + 30 + ((i * 97) % 270);
+    const tw = 0.35 + 0.65 * Math.abs(Math.sin(t * 0.9 + i * 1.7));
+    ctx.globalAlpha = 0.5 * tw;
+    ctx.beginPath(); ctx.arc(x, y, 1.5, 0, 7); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawPlaceDetail(ctx, w, spot) {
+  if (spot.id === 'shallows') shallowsDetail(ctx, w, spot);
+  else if (spot.id === 'deep') deepDetail(ctx, w, spot);
+  else pierDetail(ctx, w, spot);
 }
